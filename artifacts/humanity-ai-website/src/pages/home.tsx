@@ -31,6 +31,7 @@ import vinaPhoto from "@assets/image_1780429062430.png";
 import alexisPhoto from "@assets/alexis_portrait_opt.webp";
 import teamCoverPhoto from "@assets/team_cover_opt.webp";
 import { AmbientBackground } from "@/components/ambient-bg";
+import { MissionPortal } from "@/components/mission-portal";
 import { AINewsTicker, ArxivFeed } from "@/components/ai-news";
 import { FeaturedResearch } from "@/components/featured-research";
 import { VoicesShowcase } from "@/components/voices-showcase";
@@ -245,133 +246,14 @@ export default function Home() {
         canonical="/"
         description="Humanity + AI, Inc. is a nonprofit bridging humanity and artificial intelligence through ethical AI development, education, and community empowerment. Founded by Danielle A. Franklin."
       />
-      {/* Flashing Membership Beacon */}
-      <Link href="/donate" data-testid="link-membership-bar">
-        <div className="group relative w-full bg-[#FBFAF7]/70 backdrop-blur-sm border-b border-[#A8751C]/30 overflow-hidden cursor-pointer">
-          <div className="max-w-[1400px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-center">
-            <span className="animate-membership-flash inline-flex items-center gap-2 text-[#A8751C] font-bold uppercase tracking-[0.16em] text-[11px] sm:text-sm">
-              <Sparkles className="h-4 w-4" />
-              Become a Member — Plans from $10/month
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f0c674] text-[#14201B] font-bold text-xs px-4 py-1 animate-membership-glow group-hover:scale-105 transition-transform">
-              Join Now <ArrowRight className="h-3.5 w-3.5" />
-            </span>
-          </div>
-        </div>
-      </Link>
-
-      {/* Rolling AI News highlights — arXiv + AI news + markets, clickable to source */}
-      <AINewsTicker />
+      {/* Entry portal: three mission bubbles (Education at the centre) */}
+      <MissionPortal />
 
       {/* AI for Kids — Winter 2027 AI Explorers cohorts (sign-up via MSA) */}
       <AiForKidsSpotlight />
 
-      {/* Dark AI Hero — deep field where humanity meets AI */}
-      <section
-        className="relative isolate overflow-hidden bg-[#FFFFFF]/55 backdrop-blur-[2px] text-[#14201B]"
-        data-testid="section-hero"
-      >
-        {/* Topographic dotted line-art */}
-        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <svg
-            className="animate-hero-rings absolute left-1/2 top-1/2 h-[160%] w-[160%] -translate-x-1/2 -translate-y-1/2 opacity-[0.22]"
-            viewBox="0 0 1000 1000"
-            preserveAspectRatio="xMidYMid slice"
-            aria-hidden="true"
-          >
-            {Array.from({ length: 16 }).map((_, i) => (
-              <circle
-                key={i}
-                cx="500"
-                cy="500"
-                r={60 + i * 30}
-                fill="none"
-                stroke="#0E6B4A"
-                strokeWidth="1.1"
-                strokeDasharray="2 9"
-              />
-            ))}
-          </svg>
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,rgba(110,231,183,0.12),transparent_60%)]" />
-          <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-b from-transparent to-[#FFFFFF]" />
-        </div>
-
-        <div className="max-w-[1100px] mx-auto px-4 md:px-8 py-16 md:py-24 flex flex-col items-center text-center">
-          <div className="mb-8 relative">
-            <div className="absolute inset-0 -z-10 mx-auto h-44 w-44 md:h-56 md:w-56 rounded-full bg-[#6ee7b7]/25 blur-3xl" />
-            <img
-              src="/humanity-ai-logo.png"
-              alt="Humanity + AI animated logo"
-              className="relative mx-auto h-44 w-44 md:h-56 md:w-56 object-contain drop-shadow-[0_10px_28px_rgba(20,32,27,0.18)]"
-              data-testid="img-animated-logo"
-            />
-          </div>
-          <div className="text-[11px] sm:text-xs font-semibold tracking-[0.28em] uppercase text-[#0E6B4A] flex items-center gap-2 mb-7">
-            <span className="h-px w-6 bg-[#6ee7b7]/50" />
-            Nonprofit · Aligning AI with Humanity
-            <span className="h-px w-6 bg-[#6ee7b7]/50" />
-          </div>
-
-          <h1
-            className="font-serif text-5xl md:text-7xl lg:text-[7.5rem] leading-[0.95] tracking-tight font-bold text-[#14201B]"
-            data-testid="text-masthead"
-          >
-            Humanity + AI
-          </h1>
-
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-[10px] sm:text-xs font-medium text-[#14201B]/55 uppercase tracking-[0.2em] border-t border-b border-[#14201B]/15 py-2.5">
-            <span>Issue 01</span>
-            <span className="hidden sm:inline text-[#0E6B4A]/70">◦</span>
-            <span>Where Humanity Meets Artificial Intelligence</span>
-            <span className="hidden sm:inline text-[#0E6B4A]/70">◦</span>
-            <span>Est. 2024</span>
-          </div>
-
-          <h2
-            className="font-serif text-3xl md:text-5xl font-bold leading-[1.08] tracking-tight mt-10 max-w-3xl"
-            data-testid="text-hero-title"
-          >
-            Where Humanity Meets{" "}
-            <span className="italic font-light text-[#0E6B4A]">
-              Artificial Intelligence.
-            </span>
-          </h2>
-          <p
-            className="text-base md:text-lg text-[#14201B]/70 leading-relaxed max-w-2xl mt-6 font-serif"
-            data-testid="text-hero-subtitle"
-          >
-            We're a nonprofit on a mission to keep the most powerful technology
-            of our time deeply human — through ethical AI, open education, and a
-            community that puts people first, always.
-          </p>
-
-          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-4 mt-10">
-            <Button
-              asChild
-              size="lg"
-              className="animate-membership-glow rounded-full px-8 h-12 bg-[#f0c674] text-[#14201B] hover:bg-[#f0c674] hover:text-[#14201B] font-bold tracking-wide text-base"
-              data-testid="button-hero-membership"
-            >
-              <Link href="/donate">
-                <Sparkles className="h-4 w-4 mr-2" />
-                Become a Member · From $10/mo
-              </Link>
-            </Button>
-            <Button
-              asChild
-              size="lg"
-              variant="outline"
-              className="rounded-full px-8 h-12 bg-transparent border-[#14201B]/40 text-[#14201B] hover:bg-[#14201B] hover:text-[#FFFFFF] font-serif italic tracking-wide"
-              data-testid="button-hero-ai"
-            >
-              <Link href="/ai-hub">
-                Explore the AI Hub
-                <ArrowRight className="h-4 w-4 ml-2" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </section>
+      {/* Rolling AI News highlights — arXiv + AI news + markets, clickable to source */}
+      <AINewsTicker />
 
       <VoicesShowcase />
 
