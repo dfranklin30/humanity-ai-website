@@ -35,7 +35,7 @@ import { MissionPortal } from "@/components/mission-portal";
 import { AINewsTicker, ArxivFeed } from "@/components/ai-news";
 import { FeaturedResearch } from "@/components/featured-research";
 import { VoicesShowcase } from "@/components/voices-showcase";
-import { AiForKidsSpotlight } from "@/components/ai-for-kids-spotlight";
+import { MissionAnnouncements } from "@/components/mission-announcements";
 import { SlackCommunity } from "@/components/slack-community";
 import { NirmalBooksAnnouncement } from "@/components/nirmal-books-announcement";
 import { SLACK_INVITE_URL } from "@/lib/community";
@@ -249,13 +249,14 @@ export default function Home() {
       {/* Entry portal: three mission bubbles (Education at the centre) */}
       <MissionPortal />
 
-      {/* AI for Kids — Winter 2027 AI Explorers cohorts (sign-up via MSA) */}
-      <AiForKidsSpotlight />
+      {/* Announcements, one per mission bubble (AI for Kids sits under Education) */}
+      <MissionAnnouncements nextEvent={featuredEvent} />
+
+      {/* Voices — moving video showcase */}
+      <VoicesShowcase />
 
       {/* Rolling AI News highlights — arXiv + AI news + markets, clickable to source */}
       <AINewsTicker />
-
-      <VoicesShowcase />
 
       {/* Latest AI research & models streamed from arXiv */}
       <FeaturedResearch />
