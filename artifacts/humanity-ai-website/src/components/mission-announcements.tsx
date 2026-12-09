@@ -13,6 +13,17 @@ import { MSA_AI_EXPLORERS_URL } from "@/components/ai-for-kids-spotlight";
 const sans =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", Arial, sans-serif';
 
+// Mirrors the project cards on /programs (education programs sit under the Education bubble).
+const projects: { title: string; note: string }[] = [
+  { title: "Project ROSIE", note: "Species intelligence" },
+  { title: "A Science of the Canine Mind", note: "Book series" },
+  { title: "InclusiCare & InclusiGear", note: "Nonverbal communication" },
+  { title: "Tech Leadership Community", note: "Mentoring" },
+  { title: "AI Ethics & Governance", note: "Responsible AI" },
+  { title: "Humans in the Model", note: "People at the center" },
+  { title: "Animal Welfare Advocacy", note: "SOS Galgos & beyond" },
+];
+
 type NextEvent = { title: string; date: string; time?: string | null } | undefined;
 
 function formatDate(date: string) {
@@ -116,21 +127,32 @@ export function MissionAnnouncements({ nextEvent }: { nextEvent: NextEvent }) {
             order="order-2 md:order-1"
             tag="Special Projects"
             icon={<Microscope className="h-4 w-4" strokeWidth={1.75} />}
-            kicker="Flagship research"
-            title="Project ROSIE"
+            kicker="Research, tools and advocacy"
+            title="Seven special projects"
             testId="announcement-projects"
           >
-            <p>
-              Our flagship research brings together AI, frequency analysis and behavioral
-              science to explore communication between people and animals.
-            </p>
+            <ul className="mt-1 divide-y divide-black/[0.07]" data-testid="announcement-projects-list">
+              {projects.map((p) => (
+                <li key={p.title}>
+                  <Link
+                    href="/programs"
+                    className="group flex items-baseline justify-between gap-3 py-2 text-black"
+                  >
+                    <span className="text-[0.95rem] font-medium leading-snug group-hover:underline underline-offset-4">
+                      {p.title}
+                    </span>
+                    <span className="hidden shrink-0 text-xs text-black/45 lg:inline">{p.note}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
             <div className={linkRow}>
               <Link
                 href="/programs"
                 className="inline-flex items-center gap-1.5 text-black underline-offset-4 hover:underline"
                 data-testid="announcement-projects-link"
               >
-                See our programs <ArrowRight className="h-4 w-4" />
+                See all programs <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
           </Card>
