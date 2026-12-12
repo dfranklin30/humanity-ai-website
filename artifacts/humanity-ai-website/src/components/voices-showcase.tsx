@@ -10,6 +10,11 @@ type Voice = {
 };
 
 const voices: Voice[] = [
+  // Quick Hacks Ep. 17 (11 Dec 2026) — Danielle Franklin with AnnMarie Arntzen and Maryna Martyrosian
+  { src: "/videos/different-communication-languages.mp4", poster: "/videos/different-communication-languages.jpg", title: "Understanding Different Communication Languages", topic: "Communication" },
+  { src: "/videos/when-ai-saves-nothing.mp4", poster: "/videos/when-ai-saves-nothing.jpg", title: "When AI Saves Nothing: A User's Dilemma", topic: "Real Users" },
+  { src: "/videos/translating-value-into-stories.mp4", poster: "/videos/translating-value-into-stories.jpg", title: "Translating Value into Compelling Stories", topic: "Storytelling" },
+  { src: "/videos/realistic-expectations-of-ai.mp4", poster: "/videos/realistic-expectations-of-ai.jpg", title: "Realistic Expectations of AI", topic: "Expectations" },
   // Quick Hacks Ep. 14 (13 Nov 2026) — Danielle Franklin with AnnMarie Arntzen
   { src: "/videos/gamers-and-cheats.mp4", poster: "/videos/gamers-and-cheats.jpg", title: "Gamers and Cheats: Problem Solving in Action", topic: "Guardrails" },
   { src: "/videos/ai-emotional-blind-spot.mp4", poster: "/videos/ai-emotional-blind-spot.jpg", title: "AI's Emotional Blind Spot", topic: "Human Judgment" },
