@@ -105,8 +105,8 @@ export const STATIC_ROUTES: Record<string, RouteEntry> = {
     {
       heading: "Programs & Initiatives",
       subheading: "Making AI Accessible, Ethical, and Human-Centered",
-      body: "Humanity + AI, Inc. runs a portfolio of programs designed to make AI education accessible and to ensure ethical AI development. Our flagship programs include: Project ROSIE — empowering underrepresented communities in tech; AI Ethics & Governance — developing frameworks for responsible AI deployment; Tech Leadership — cultivating the next generation of technology leaders; Community AI Literacy — hands-on AI education for all skill levels; AI Training Hub — free courses and learning paths; and Animal Welfare AI — applying AI to improve outcomes for animals.",
-      nav: "Project ROSIE | AI Ethics | Tech Leadership | AI Literacy | Training Hub | Animal Welfare",
+      body: "Humanity + AI, Inc. runs a portfolio of programs designed to make AI education accessible and to ensure ethical AI development. Our flagship programs include: Project ROSIE — research integrating AI, frequency analysis and behavioral science to pioneer interspecies communication, powering the TalkingDOG wearable harness; InclusiCare & InclusiGear — AI for nonverbal and neurodivergent communication; Tech Leadership — cultivating the next generation of technology leaders; AI Ethics & Governance — developing frameworks for responsible AI deployment; Humans in the Model — keeping people at the center of AI with rights-clear, human-authored training data; Community AI Literacy — hands-on AI education for all skill levels; AI Training Hub — free courses and learning paths; and Animal Welfare Advocacy — supporting SOS Galgos and using AI to aid rescue and welfare research.",
+      nav: "Project ROSIE | InclusiCare & InclusiGear | Tech Leadership | AI Ethics | Humans in the Model | AI Literacy | Training Hub | Animal Welfare",
     },
   ),
   "/training": page(
