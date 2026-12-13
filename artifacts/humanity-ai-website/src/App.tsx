@@ -23,7 +23,7 @@ import Blog from "@/pages/blog";
 import BlogPostPage from "@/pages/blog-post";
 import Events from "@/pages/events";
 // Be Ready for AI page hidden until the event is funded (2026-10-21).
-// Restore this import, its Route, the Shell exclusion and the sitemap entry in api-server routes.ts to bring it back.
+// Restore this import, its Route, the Shell exclusion and its entries in api-server/src/seo.ts (STATIC_ROUTES, SITEMAP_STATIC_ROUTES, and drop it from NOINDEX_PATTERNS) to bring it back.
 import AiHub from "@/pages/ai-hub";
 import Contact from "@/pages/contact";
 import Donate from "@/pages/donate";
@@ -39,6 +39,18 @@ import ProfilePage from "@/pages/profile";
 import DeleteAccount from "@/pages/delete-account";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
+import { PageMeta } from "@/components/page-meta";
+import type { ReactNode } from "react";
+
+/** Sign-in, account and author pages, and 404s: kept out of search results. */
+function NoIndex({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <>
+      <PageMeta title={title} noIndex />
+      {children}
+    </>
+  );
+}
 
 function Router() {
   return (
@@ -54,18 +66,18 @@ function Router() {
       <Route path="/ai-hub" component={AiHub} />
       <Route path="/contact" component={Contact} />
       <Route path="/donate" component={Donate} />
-      <Route path="/login" component={LoginPage} />
-      <Route path="/signup" component={SignupPage} />
-      <Route path="/forgot-password" component={ForgotPasswordPage} />
-      <Route path="/reset-password" component={ResetPasswordPage} />
-      <Route path="/author/dashboard" component={AuthorDashboard} />
-      <Route path="/author/posts/new" component={PostEditor} />
-      <Route path="/author/posts/:id/edit" component={PostEditor} />
+      <Route path="/login"><NoIndex title="Sign In"><LoginPage /></NoIndex></Route>
+      <Route path="/signup"><NoIndex title="Create an Account"><SignupPage /></NoIndex></Route>
+      <Route path="/forgot-password"><NoIndex title="Forgot Password"><ForgotPasswordPage /></NoIndex></Route>
+      <Route path="/reset-password"><NoIndex title="Reset Password"><ResetPasswordPage /></NoIndex></Route>
+      <Route path="/author/dashboard"><NoIndex title="Author Dashboard"><AuthorDashboard /></NoIndex></Route>
+      <Route path="/author/posts/new"><NoIndex title="New Post"><PostEditor /></NoIndex></Route>
+      <Route path="/author/posts/:id/edit"><NoIndex title="Edit Post"><PostEditor /></NoIndex></Route>
       <Route path="/profile/:username" component={ProfilePage} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/delete-account" component={DeleteAccount} />
-      <Route component={NotFound} />
+      <Route><NoIndex title="Page Not Found"><NotFound /></NoIndex></Route>
     </Switch>
   );
 }

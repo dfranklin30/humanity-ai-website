@@ -3,7 +3,7 @@ import { Helmet } from "react-helmet-async";
 const SITE_URL = "https://humanityplusai.org";
 const SITE_NAME = "Humanity + AI, Inc.";
 const DEFAULT_DESCRIPTION =
-  "Humanity + AI, Inc. is a nonprofit dedicated to ethical AI development, education, and community building. Founded by Danielle A. Franklin.";
+  "Humanity + AI, Inc. is a nonprofit bridging humanity and AI through ethical AI education, research and community programs. Founded by Danielle A. Franklin.";
 const DEFAULT_IMAGE = `${SITE_URL}/og-image.jpg`;
 
 interface PageMetaProps {
@@ -14,6 +14,43 @@ interface PageMetaProps {
   ogImage?: string;
   ogImageAlt?: string;
   noIndex?: boolean;
+}
+
+const MAX_TITLE = 60;
+const MAX_DESCRIPTION = 160;
+const HOME_TITLE = `${SITE_NAME} | Bridging Humanity and AI`;
+
+/**
+ * Page title with the site name appended, shortened to fit 60 characters: the
+ * full suffix if it fits, then a short one, then the bare title. Mirrors
+ * composeTitle() in api-server/src/seo.ts.
+ */
+export function composeTitle(title: string): string {
+  for (const suffix of [` | ${SITE_NAME}`, " | Humanity + AI", ""]) {
+    if (title.length + suffix.length <= MAX_TITLE) return `${title}${suffix}`;
+  }
+  return clampText(title, MAX_TITLE);
+}
+
+/** Cut text at a word boundary so it fits `max` characters, adding an ellipsis. */
+export function clampText(text: string, max: number = MAX_DESCRIPTION): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:—–-]+$/, "")}…`;
+}
+
+/**
+ * Board member page title: "Name — Role" when it fits with the site name,
+ * else "Name — Board Member", else the name. Mirrors api-server/src/seo.ts.
+ * Returns the base title for <PageMeta title>, which adds the suffix.
+ */
+export function boardMemberTitle(name: string, role: string): string {
+  for (const base of [`${name} — ${role}`, `${name} — Board Member`]) {
+    if (composeTitle(base).startsWith(base)) return base;
+  }
+  return name;
 }
 
 function resolveUrl(url: string | undefined, base: string): string | undefined {
@@ -31,9 +68,8 @@ export function PageMeta({
   ogImageAlt,
   noIndex = false,
 }: PageMetaProps) {
-  const fullTitle = title
-    ? `${title} | ${SITE_NAME}`
-    : `${SITE_NAME} | Bridging Humanity and Artificial Intelligence`;
+  const fullTitle = title ? composeTitle(title) : HOME_TITLE;
+  description = clampText(description);
   const canonicalUrl = resolveUrl(canonical, SITE_URL);
   const imageUrl = resolveUrl(ogImage, SITE_URL) ?? DEFAULT_IMAGE;
 

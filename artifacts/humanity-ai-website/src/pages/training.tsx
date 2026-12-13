@@ -773,7 +773,7 @@ export default function Training() {
   return (
     <div>
       <PageMeta
-        title="AI Learning Hub — Courses, Paths & Tools"
+        title="AI Learning Hub — Free Courses & Tools"
         description="Access free AI education resources, hands-on courses, structured learning paths, and open-source tools curated by Humanity + AI, Inc. for all skill levels."
         canonical="/training"
       />
@@ -1164,9 +1164,9 @@ export default function Training() {
               <GraduationCap className="h-3.5 w-3.5" />
               Learning Hub
             </div>
-            <h1 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-training-title">
+            <h2 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-training-title">
               AI Learning <span className="text-primary">Hub</span>
-            </h1>
+            </h2>
             <p className="text-lg text-muted-foreground leading-relaxed mb-4">
               A comprehensive resource for organizations at every stage of the AI journey. Curated from the <a href="https://learn.mcgovern.org" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium">PJMF Learning Hub</a>, world-class educators, and open source communities.
             </p>

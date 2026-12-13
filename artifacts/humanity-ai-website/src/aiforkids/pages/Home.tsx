@@ -32,7 +32,7 @@ export default function Home() {
     <>
       <Seo
         title="AI for Kids | AI Builders Academy by Humanity + AI"
-        description="A eight-week hands-on AI academy for grades 3–12 in Tampa Bay. Students build real AI projects, learn responsible AI, and present at a family showcase. Scholarships available."
+        description="An eight-week, hands-on AI academy for grades 3–12 in Tampa Bay. Students build real AI projects, learn responsible AI and present at a family showcase."
         path={`${BASE}`}
         jsonLd={[
           {

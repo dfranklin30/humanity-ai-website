@@ -234,7 +234,7 @@ export default function Programs() {
     <div>
       <PageMeta
         title="Programs — Initiatives & Research"
-        description="Explore Humanity + AI initiatives: Project ROSIE, A Science of the Canine Mind, InclusiCare & InclusiGear, AI Ethics & Governance, Humans in the Model, Community AI Literacy, AI Training Hub, and Animal Welfare Advocacy with SOS Galgos."
+        description="Humanity + AI programs: Project ROSIE, AI Ethics & Governance, Humans in the Model, Community AI Literacy, the AI Training Hub and animal welfare advocacy."
         canonical="/programs"
       />
       <EditorialMasthead kicker="What We Do" title="Programs" tagline="Initiatives & Research" />
@@ -251,13 +251,13 @@ export default function Programs() {
               <Sparkles className="h-3.5 w-3.5" />
               Our Programs
             </div>
-            <h1 className="font-serif text-5xl lg:text-7xl font-bold tracking-tight leading-[1.05] mb-7 text-[#14201B]" data-testid="text-programs-title">
+            <h2 className="font-serif text-5xl lg:text-7xl font-bold tracking-tight leading-[1.05] mb-7 text-[#14201B]" data-testid="text-programs-title">
               Where humanity<br />
               meets{" "}
               <span className="italic bg-gradient-to-r from-primary via-emerald-500 to-teal-400 bg-clip-text text-transparent">
                 intelligence
               </span>
-            </h1>
+            </h2>
             <p className="text-xl text-[#4B5F55] leading-relaxed">
               From groundbreaking research to community education, our initiatives tackle the most pressing questions at the intersection of people and AI — each one led, in the open, by the experts building it.
             </p>

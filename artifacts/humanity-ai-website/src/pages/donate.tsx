@@ -232,7 +232,7 @@ export default function Donate() {
     <div>
       <PageMeta
         title="Donate — Support Ethical AI for All"
-        description="Support Humanity + AI, Inc. with a tax-deductible donation. Fund AI education, ethics programs, and community empowerment initiatives that make AI accessible to everyone."
+        description="Support Humanity + AI, Inc. with a tax-deductible donation that funds AI education, ethics programs and community initiatives that make AI accessible to all."
         canonical="/donate"
       />
       <EditorialMasthead kicker="Support Our Mission" title="Donate" tagline="Power AI for Good" />
@@ -243,9 +243,9 @@ export default function Donate() {
               <Heart className="h-3.5 w-3.5" />
               Support Our Mission
             </div>
-            <h1 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-donate-title">
+            <h2 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-donate-title">
               Make a <span className="text-primary">Difference</span>
-            </h1>
+            </h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Your tax-deductible donation directly supports our research, education programs, and community initiatives. Every contribution helps shape a better future.
             </p>

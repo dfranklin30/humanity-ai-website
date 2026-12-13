@@ -1,5 +1,6 @@
 import { Route, Switch, useLocation } from "wouter";
 import KidsLayout from "./components/KidsLayout";
+import Seo from "./components/Seo";
 import Home from "./pages/Home";
 import Program from "./pages/Program";
 import Curriculum from "./pages/Curriculum";
@@ -23,6 +24,7 @@ import { InstallAppBar, useKidsAppManifest } from "./components/InstallApp";
 function KidsNotFound() {
   return (
     <Section tone="gradient">
+      <Seo title="Page not found | AI Builders Academy" description="This page isn't here." path={BASE} noIndex />
       <div className="mx-auto max-w-xl text-center">
         <p className="text-6xl font-extrabold text-blue-600">404</p>
         <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900">

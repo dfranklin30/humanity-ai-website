@@ -199,9 +199,9 @@ export default function AiHub() {
               <Sparkles className="h-3.5 w-3.5" />
               AI-Powered
             </div>
-            <h1 className="font-serif text-3xl lg:text-4xl font-bold tracking-tight mb-4" data-testid="text-ai-hub-title">
+            <h2 className="font-serif text-3xl lg:text-4xl font-bold tracking-tight mb-4" data-testid="text-ai-hub-title">
               Community AI Hub
-            </h1>
+            </h2>
             <p className="text-muted-foreground">
               Ask our AI assistant about our mission, programs, AI ethics, and how you can get involved.
             </p>
