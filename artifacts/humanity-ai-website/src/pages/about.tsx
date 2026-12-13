@@ -40,7 +40,6 @@ const timeline = [
   { year: "2024", title: "Tech Leadership Community", desc: "Launched techleadershipcommunity.com to connect and mentor emerging tech leaders." },
   { year: "2025", title: "Project ROSIE", desc: "Initiated groundbreaking research in AI-assisted interspecies communication." },
   { year: "Nov 2025", title: "Marquis Who's Who", desc: "Danielle recognized for excellence in technology, defense, and nonprofit services." },
-  { year: "2025", title: "Book Series", desc: "\"A Science of the Canine Mind\" two-volume series developed for winter release." },
   { year: "2026", title: "Community Growth", desc: "Expanding AI literacy programs and ethical AI workshops globally." },
 ];
 

@@ -95,8 +95,7 @@ Programs and Initiatives:
 1. Tech Leadership Community - Mentoring emerging leaders in technology
 2. Project ROSIE - Integrating AI, frequency analysis, and behavioral science for interspecies communication
 3. AI Ethics & Governance - Advocating for responsible AI development
-4. "A Science of the Canine Mind" book series - Two volumes on canine communication
-5. Community workshops and events on AI literacy
+4. Community workshops and events on AI literacy
 
 Focus Areas:
 - AI Ethics and responsible technology
