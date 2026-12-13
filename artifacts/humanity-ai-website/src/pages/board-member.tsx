@@ -1,4 +1,4 @@
-import { PageMeta } from "@/components/page-meta";
+import { PageMeta, boardMemberTitle } from "@/components/page-meta";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -517,7 +517,7 @@ export default function BoardMember() {
   return (
     <div className="min-h-screen">
       <PageMeta
-        title={`${member.name} — ${member.title}`}
+        title={boardMemberTitle(member.name, member.title)}
         description={member.shortBio}
         canonical={`/about/board/${member.slug}`}
         ogType="profile"

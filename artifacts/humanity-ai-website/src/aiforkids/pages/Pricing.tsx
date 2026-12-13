@@ -10,7 +10,7 @@ export default function Pricing() {
     <>
       <Seo
         title="Pricing & Scholarships | AI Builders Academy"
-        description="Tuition for the eight-week AI Builders Academy. Creator tier $399 for the full program. Need-based scholarships available for every session — no student is turned away for cost."
+        description="Tuition for the eight-week AI Builders Academy: Creator tier $399 for the full program. Need-based scholarships for every session; cost never blocks a student."
         path={`${BASE}/pricing`}
       />
 

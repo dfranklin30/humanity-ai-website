@@ -272,8 +272,8 @@ export default function Events() {
   return (
     <div>
       <PageMeta
-        title="Events — Workshops, Talks & Meetups"
-        description="Join Humanity + AI events including workshops, seminars, networking meetups, and educational talks on AI ethics, technology leadership, and community empowerment."
+        title="Events — Workshops, Talks & Podcasts"
+        description="Humanity + AI workshops, talks, podcasts and meetups on AI ethics, technology leadership and community empowerment, plus recordings of past sessions."
         canonical="/events"
       />
       <EditorialMasthead kicker="Calendar" title="Events" tagline="Workshops, Talks & Meetups" />
@@ -284,9 +284,9 @@ export default function Events() {
               <Calendar className="h-3.5 w-3.5" />
               Events
             </div>
-            <h1 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-events-title">
+            <h2 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-events-title">
               Upcoming <span className="text-primary">Events</span>
-            </h1>
+            </h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Join our workshops, seminars, and community gatherings. Together, we explore the future of AI and its impact on humanity.
             </p>

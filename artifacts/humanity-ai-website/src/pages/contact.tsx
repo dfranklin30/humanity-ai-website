@@ -56,8 +56,8 @@ export default function Contact() {
   return (
     <div>
       <PageMeta
-        title="Contact — Questions, Partnerships & Press"
-        description="Get in touch with Humanity + AI, Inc. We welcome questions, partnership inquiries, media requests, and community collaboration. Reach us at danielle@humanityplusai.org."
+        title="Contact — Partnerships & Press"
+        description="Get in touch with Humanity + AI, Inc. for questions, partnerships, media requests and community collaboration. Email danielle@humanityplusai.org."
         canonical="/contact"
       />
       <EditorialMasthead kicker="Get In Touch" title="Contact" tagline="Questions, Partnerships & Press" />
@@ -68,9 +68,9 @@ export default function Contact() {
               <Mail className="h-3.5 w-3.5" />
               Contact
             </div>
-            <h1 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-contact-title">
+            <h2 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-contact-title">
               Get In <span className="text-primary">Touch</span>
-            </h1>
+            </h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Have a question, want to collaborate, or interested in our programs? We'd love to hear from you.
             </p>

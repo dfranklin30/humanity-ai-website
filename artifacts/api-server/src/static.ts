@@ -58,11 +58,12 @@ export function serveStatic(app: Express) {
       const indexPath = path.resolve(distPath, "index.html");
       let html = await fs.promises.readFile(indexPath, "utf-8");
       const pathname = req.originalUrl.split("?")[0];
-      if (APP_ROLE !== "kids") html = await injectSeoMeta(req.originalUrl, html, storage);
+      const known = isKnownRoute(req.originalUrl);
+      if (APP_ROLE !== "kids") html = await injectSeoMeta(req.originalUrl, html, storage, { notFound: !known });
       // injectAnalytics already skips /aiforkids; on the kids host nothing is
       // ever tagged, whatever the path.
       if (APP_ROLE !== "kids") html = injectAnalytics(html, req.originalUrl);
-      const status = isKnownRoute(req.originalUrl) ? 200 : 404;
+      const status = known ? 200 : 404;
       const headers: Record<string, string> = { "Content-Type": "text/html" };
       if (APP_ROLE === "kids" || isChildFacingPath(pathname)) {
         headers["Referrer-Policy"] = "no-referrer";

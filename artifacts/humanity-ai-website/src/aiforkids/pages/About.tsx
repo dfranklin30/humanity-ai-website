@@ -17,7 +17,7 @@ export default function About() {
     <>
       <Seo
         title="About & Heritage | AI Builders Academy by Humanity + AI"
-        description="AI Builders Academy is a program of Humanity + AI, Inc., founded by Danielle Franklin — former NVIDIA, 20 years supporting the Department of Defense, developer of ROSIE. Our mission: making artificial intelligence accessible to everyone."
+        description="AI Builders Academy is a program of Humanity + AI, Inc., founded by Danielle Franklin: former NVIDIA, 20 years supporting the DoD, developer of ROSIE."
         path={`${BASE}/about`}
       />
 

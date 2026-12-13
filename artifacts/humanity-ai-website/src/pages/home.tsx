@@ -244,7 +244,7 @@ export default function Home() {
     <div className="font-sans bg-transparent text-foreground min-h-screen selection:bg-primary/20 selection:text-primary">
       <PageMeta
         canonical="/"
-        description="Humanity + AI, Inc. is a nonprofit bridging humanity and artificial intelligence through ethical AI development, education, and community empowerment. Founded by Danielle A. Franklin."
+        description="Humanity + AI, Inc. is a nonprofit bridging humanity and AI through ethical AI education, research and community programs. Founded by Danielle A. Franklin."
       />
       {/* Entry portal: three mission bubbles (Education at the centre) */}
       <MissionPortal />

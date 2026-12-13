@@ -49,7 +49,7 @@ export default function Schools() {
     <>
       <Seo
         title="Bring AI Builders Academy to Your School | Humanity + AI"
-        description="A turnkey eight-week AI enrichment program for grades 3–12. Instructor provided, curriculum provided, no teacher prep, insured and background-checked. Partnership models, requirements and brochures for school administrators in Tampa Bay."
+        description="A turnkey eight-week AI enrichment program for grades 3–12: instructor and curriculum provided, no teacher prep, insured and background-checked. Tampa Bay."
         path={`${BASE}/schools`}
         jsonLd={{
           "@context": "https://schema.org",

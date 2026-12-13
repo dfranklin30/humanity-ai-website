@@ -4,6 +4,7 @@ import { createServer, type Server } from "http";
 import path from "path";
 import fs from "fs";
 import { storage } from "../storage";
+import { BOARD_MEMBER_SLUGS, SITEMAP_STATIC_ROUTES, SITE_URL } from "../seo";
 import { requireAuth, requireAdmin } from "../auth";
 import { avatarUpload, postImageUpload, publicUrlForUpload, processAndSaveImage } from "../upload";
 import {
@@ -136,62 +137,60 @@ export async function registerRoutes(
     next();
   }, express.static(path.resolve(process.cwd(), "attached_assets")));
 
-  const CANONICAL_DOMAIN = "https://humanityplusai.org";
-
-  const BOARD_MEMBER_SLUGS = [
-    "danielle-franklin",
-    "jofia-jose-prakash",
-    "william-kreitzer",
-    "nirmal-jingar",
-    "david-wood",
-    "vasu-raj-jain",
-    "vina-torossian",
-    "alexis-ramsey-tobienne",
-  ];
+  // When this build of the site was made: the sitemap's <lastmod> for pages
+  // whose content ships with the code. dist/public/index.html is written by
+  // the website build; without it (local dev) the server start time is used.
+  const SITE_BUILD_DATE = (() => {
+    try {
+      return fs.statSync(path.resolve(__dirname, "public", "index.html")).mtime;
+    } catch {
+      return new Date();
+    }
+  })();
+  const isoDay = (d: Date | string | null | undefined): string | undefined => {
+    if (!d) return undefined;
+    const date = d instanceof Date ? d : new Date(d);
+    return Number.isNaN(date.getTime()) ? undefined : date.toISOString().split("T")[0];
+  };
+  const latest = (...dates: (Date | string | null | undefined)[]): string | undefined =>
+    dates.map(isoDay).filter((d): d is string => !!d).sort().pop();
 
   app.get("/sitemap.xml", async (_req, res) => {
     try {
-      const [posts, publicAuthors] = await Promise.all([
+      const [posts, publicAuthors, events] = await Promise.all([
         storage.getBlogPosts(),
         storage.getPublicAuthors(),
+        storage.getEvents().catch(() => []),
       ]);
 
-      const staticRoutes = [
-        { url: "/", priority: "1.0", changefreq: "weekly" },
-        { url: "/about", priority: "0.9", changefreq: "monthly" },
-        { url: "/programs", priority: "0.9", changefreq: "monthly" },
-        { url: "/training", priority: "0.8", changefreq: "weekly" },
-        { url: "/blog", priority: "0.9", changefreq: "daily" },
-        { url: "/events", priority: "0.8", changefreq: "daily" },
-        { url: "/ai-hub", priority: "0.7", changefreq: "monthly" },
-        { url: "/contact", priority: "0.6", changefreq: "yearly" },
-        { url: "/donate", priority: "0.7", changefreq: "monthly" },
-        { url: "/aiforkids", priority: "0.9", changefreq: "weekly" },
-        { url: "/aiforkids/program", priority: "0.8", changefreq: "monthly" },
-        { url: "/aiforkids/curriculum", priority: "0.8", changefreq: "monthly" },
-        { url: "/aiforkids/pricing", priority: "0.8", changefreq: "monthly" },
-        { url: "/aiforkids/parents", priority: "0.8", changefreq: "monthly" },
-        { url: "/aiforkids/schools", priority: "0.9", changefreq: "monthly" },
-        { url: "/aiforkids/scholarships", priority: "0.7", changefreq: "monthly" },
-        { url: "/aiforkids/about", priority: "0.6", changefreq: "monthly" },
-        { url: "/aiforkids/faq", priority: "0.6", changefreq: "monthly" },
-        { url: "/aiforkids/contact", priority: "0.6", changefreq: "monthly" },
-        { url: "/aiforkids/enroll", priority: "0.9", changefreq: "weekly" },
-      ];
+      const published = posts.filter(p => p.status === "published" || p.published);
+      const blogLastmod = latest(SITE_BUILD_DATE, ...published.map(p => p.updatedAt ?? p.publishedAt));
+      const eventsLastmod = latest(SITE_BUILD_DATE, ...events.map(e => e.createdAt));
+      const buildLastmod = isoDay(SITE_BUILD_DATE);
+
+      // Static pages come from seo.ts, which also holds their titles and
+      // noindex rules; hidden pages (AI Hub, enrollment, the Kids Studio and
+      // Hub) are deliberately absent.
+      const staticUrls = SITEMAP_STATIC_ROUTES.map(r => ({
+        ...r,
+        lastmod: r.url === "/blog" ? blogLastmod : r.url === "/events" ? eventsLastmod : buildLastmod,
+      }));
 
       const boardUrls = BOARD_MEMBER_SLUGS.map(slug => ({
         url: `/about/board/${slug}`,
         priority: "0.7",
         changefreq: "monthly",
+        lastmod: buildLastmod,
       }));
 
-      const blogUrls = posts
-        .filter(p => p.status === "published" || p.published)
+      const blogUrls = published
+        // Posts whose canonical is the Medium original are not ours to list.
+        .filter(p => !p.mediumUrl)
         .map(p => ({
           url: `/blog/${p.slug}`,
           priority: "0.7",
           changefreq: "monthly",
-          lastmod: p.publishedAt ? new Date(p.publishedAt).toISOString().split("T")[0] : undefined,
+          lastmod: latest(p.publishedAt, p.updatedAt),
         }));
 
       const profileUrls = publicAuthors.map(u => ({
@@ -200,11 +199,13 @@ export async function registerRoutes(
         changefreq: "monthly",
       }));
 
-      const allUrls = [...staticRoutes, ...boardUrls, ...blogUrls, ...profileUrls];
+      const allUrls: { url: string; priority: string; changefreq: string; lastmod?: string }[] =
+        [...staticUrls, ...boardUrls, ...blogUrls, ...profileUrls];
 
-      const urlEntries = allUrls.map(({ url, priority, changefreq, lastmod }: { url: string; priority: string; changefreq: string; lastmod?: string }) => {
+      const xmlEscape = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const urlEntries = allUrls.map(({ url, priority, changefreq, lastmod }) => {
         const lastmodTag = lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : "";
-        return `  <url>\n    <loc>${CANONICAL_DOMAIN}${url}</loc>${lastmodTag}\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
+        return `  <url>\n    <loc>${xmlEscape(`${SITE_URL}${url}`)}</loc>${lastmodTag}\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
       }).join("\n");
 
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries}\n</urlset>`;

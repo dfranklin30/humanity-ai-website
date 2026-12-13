@@ -10,7 +10,7 @@ export default function Curriculum() {
     <>
       <Seo
         title="Eight-Week AI Curriculum | AI Builders Academy"
-        description="Week by week: introduction to AI, AI creativity, video and voice, programming with AI, AI in the real world with a live ROSIE demonstration, and the final family showcase."
+        description="Week by week: intro to AI, AI creativity, video and voice, programming with AI, AI in the real world with a live ROSIE demo, and the family showcase."
         path={`${BASE}/curriculum`}
       />
 

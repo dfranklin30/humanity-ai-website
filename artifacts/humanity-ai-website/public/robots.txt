@@ -1,4 +1,22 @@
 User-agent: *
 Allow: /
 
+# API: closed to crawlers, except the read-only endpoints public pages load
+# while they render (search engines need these to see events, posts, etc.).
+Disallow: /api/
+Allow: /api/blog
+Allow: /api/events
+Allow: /api/news
+Allow: /api/campaigns
+Allow: /api/community
+Allow: /api/profile
+Allow: /api/donations/stats
+
+# Signed-in author workspace
+Disallow: /author/
+
+# Sign-in and account pages, the AI Hub chat, AI for Kids enrollment and the
+# Kids Studio / Hub / Facilitator apps are not blocked here on purpose: they
+# send "noindex", which crawlers can only see if they may fetch the page.
+
 Sitemap: https://humanityplusai.org/sitemap.xml

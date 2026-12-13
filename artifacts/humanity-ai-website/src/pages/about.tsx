@@ -66,7 +66,7 @@ export default function About() {
     <div>
       <PageMeta
         title="About — Mission, Board & Story"
-        description="Learn about Humanity + AI, Inc. — our mission to bridge humanity and artificial intelligence, our founding story, and the board of directors driving ethical AI education and community empowerment."
+        description="Our mission to bridge humanity and artificial intelligence, our founding story, and the board of directors behind Humanity + AI's ethical AI education work."
         canonical="/about"
       />
       <EditorialMasthead kicker="The Organization" title="About" tagline="Mission, Board & Story" />
@@ -77,10 +77,10 @@ export default function About() {
               <Target className="h-3.5 w-3.5" />
               About Us
             </div>
-            <h1 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-about-title">
+            <h2 className="font-serif text-4xl lg:text-5xl font-bold tracking-tight leading-[1.1] mb-6" data-testid="text-about-title">
               Our Mission is to Ensure AI Serves{" "}
               <span className="text-primary">Humanity</span>
-            </h1>
+            </h2>
             <p className="text-lg text-muted-foreground leading-relaxed">
               Humanity + AI, Inc. is a nonprofit organization dedicated to bridging the gap between technological advancement and human values, ensuring that artificial intelligence is developed responsibly and equitably.
             </p>
