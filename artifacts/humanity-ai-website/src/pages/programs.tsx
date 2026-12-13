@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 import {
-  Microscope, BookOpen, GraduationCap, Shield, Users, Heart,
+  Microscope, GraduationCap, Shield, Users, Heart,
   ArrowRight, Sparkles, Brain, Fingerprint, Accessibility, ExternalLink
 } from "lucide-react";
 import { EditorialMasthead } from "@/components/editorial-masthead";
@@ -17,7 +17,6 @@ import nirmalPhoto from "@assets/1profile-pic_1776517679611.jpg";
 import davidWoodPhoto from "@assets/David_Wood212_-_edit_may_2026_1779893283704.jpg";
 
 import imgRosie from "@assets/generated_images/initiative-rosie.png";
-import imgCanineMind from "@assets/generated_images/initiative-canine-mind.png";
 import imgInclusicare from "@assets/generated_images/initiative-inclusicare.png";
 import imgTlc from "@assets/generated_images/initiative-tlc.png";
 import imgEthics from "@assets/generated_images/initiative-ethics.png";
@@ -30,7 +29,6 @@ const campaignSlugByTitle: Record<string, string> = {
   "Project ROSIE": "project-rosie",
   "Tech Leadership Community": "tech-leadership-community",
   "AI Ethics & Governance": "ai-ethics-governance",
-  "A Science of the Canine Mind": "science-canine-mind",
   "Community AI Literacy": "community-ai-literacy",
   "AI Training Hub": "ai-training-hub",
   "Animal Welfare Advocacy": "animal-welfare-advocacy",
@@ -85,19 +83,6 @@ const programs: Program[] = [
     iconColor: "text-emerald-600 dark:text-emerald-400",
     bgColor: "bg-emerald-500/10 dark:bg-emerald-500/20",
     glow: "bg-emerald-400/20",
-  },
-  {
-    icon: BookOpen,
-    image: imgCanineMind,
-    title: "A Science of the Canine Mind",
-    subtitle: "Book Series by Danielle A. Franklin",
-    desc: "A groundbreaking two-volume book series by founder Danielle A. Franklin uniting data, empathy, and science to begin true communication with animals. Supported by Project ROSIE, these works bridge AI research with practical applications in understanding canine cognition and emotion — laying the scientific foundation behind the CER taxonomy and the broader interspecies mission.",
-    highlights: ["Vol. 1: Foundations for Communication", "Vol. 2: The CERT — Canine Emotional Resonance Techniques", "Grounded in Project ROSIE research", "Practical communication techniques"],
-    people: [{ slug: "danielle-franklin", role: "Author & Founder" }],
-    color: "from-amber-500/10 to-orange-500/10 dark:from-amber-500/20 dark:to-orange-500/20",
-    iconColor: "text-amber-600 dark:text-amber-400",
-    bgColor: "bg-amber-500/10 dark:bg-amber-500/20",
-    glow: "bg-amber-400/20",
   },
   {
     icon: Accessibility,
