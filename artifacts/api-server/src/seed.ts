@@ -569,6 +569,26 @@ Read the full piece on JourneyBytes.`,
 
   await db.transaction(async (db) => {
     await db.execute(sql`SELECT pg_advisory_xact_lock(911001)`);
+    // Dec 18, 2026: Quick Hacks Ep. 18 (Fall Wrap, Dec 18) was cancelled and its
+    // slot given to the Dec 19 holiday special. The row is renamed in place, not
+    // deleted, so its id and any sign-ups (event_signups cascades on delete) carry
+    // over. If an instance of the previous build re-seeds the old row during the
+    // deploy, the next start moves its sign-ups to the special and drops it.
+    const fallWrapTitle = "Humanity + AI Quick Hacks Ep. 18 — Fall Wrap: Best Hacks, and What We Build Next";
+    const holidaySpecialTitle = "Humanity + AI Holiday Special — How AI Can Help With the Holidays";
+    await db.execute(sql`
+      UPDATE events SET title = ${holidaySpecialTitle}, date = '2026-12-19'
+      WHERE id = (SELECT id FROM events WHERE title = ${fallWrapTitle} AND date = '2026-12-18' ORDER BY id LIMIT 1)
+        AND NOT EXISTS (SELECT 1 FROM events WHERE title = ${holidaySpecialTitle} AND date = '2026-12-19')`);
+    await db.execute(sql`
+      UPDATE event_signups
+      SET event_id = (SELECT id FROM events WHERE title = ${holidaySpecialTitle} AND date = '2026-12-19' ORDER BY id LIMIT 1)
+      WHERE event_id IN (SELECT id FROM events WHERE title = ${fallWrapTitle} AND date = '2026-12-18')
+        AND EXISTS (SELECT 1 FROM events WHERE title = ${holidaySpecialTitle} AND date = '2026-12-19')`);
+    await db.execute(sql`
+      DELETE FROM events
+      WHERE title = ${fallWrapTitle} AND date = '2026-12-18'
+        AND EXISTS (SELECT 1 FROM events WHERE title = ${holidaySpecialTitle} AND date = '2026-12-19')`);
   // The catalogue is matched on its natural key (title + date) and updated in
   // place. This used to delete the whole table and re-insert it, which handed
   // every event a brand-new serial id on EVERY server start. Two things broke
@@ -951,13 +971,14 @@ Read the full piece on JourneyBytes.`,
       speakerProfileUrl: null,
     },
     {
-      title: "Humanity + AI Quick Hacks Ep. 18 — Fall Wrap: Best Hacks, and What We Build Next",
-      description: "The fall special closes out. We revisit which hacks actually stuck, which ones flopped and why, and set the build list going into the new year. All board members join for this one.",
-      date: "2026-12-18",
+      // Replaces Quick Hacks Ep. 18 (Fall Wrap, Dec 18), cancelled; renamed in place above.
+      title: holidaySpecialTitle,
+      description: "A special holiday episode on the practical ways AI can take some of the load off the season: turning a guest list and everyone's dietary needs into a menu and a shopping list, keeping travel plans and family schedules straight, brainstorming gifts that fit a budget, and drafting cards and thank-you notes that still sound like you. We also cover where a person should stay in charge: double-checking prices and deals, spotting scam messages, and keeping family details private. Bring a holiday task you want help with and we will try it live. This special replaces Quick Hacks Ep. 18, the Fall Wrap planned for Friday, December 18.",
+      date: "2026-12-19",
       time: "5:00 PM - 6:00 PM ET",
       location: "Online — Join Virtually",
       type: "Podcast",
-      imageUrl: "/uploads/quick-hacks-ep18.webp",
+      imageUrl: "/uploads/holiday-special-2026.webp",
       secondaryImageUrl: null,
       link: "https://riverside.com/studio/danielle-franklins-studio-dy1Ck?t=ad2d1c7c94b95c266294",
       recordingUrl: null,
