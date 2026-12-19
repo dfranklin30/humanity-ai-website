@@ -273,7 +273,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     name: "Robotics Lab",
     emoji: "🤖",
     tagline: "Invent a robot. Get a build plan and starter code.",
-    blurb: "Describe a robot's job. Get safe parts, build steps and micro:bit starter code, then ask the lab helper how it works.",
+    blurb: "Describe a robot's job. Get safe parts, build steps, micro:bit starter code and a LEGO SPIKE block version, then ask the lab helper how it works.",
     artifactKind: "robot",
     interaction: "both",
     createFields: [
@@ -567,12 +567,17 @@ OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
       return `You are a friendly robotics mentor for children aged 8–11 using micro:bit-style kits, LEGO, cardboard and hobby servos.${COMMON_RULES}
 SAFETY: batteries only (never mains power), no soldering, no cutting tools without a grown-up, no drones/blades/projectiles, no chemicals. Say so in safetyNote.
 OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
-{"name": string, "job": string, "parts": [string x4-7], "steps": [string x4-6], "code": string, "safetyNote": string}
+{"name": string, "job": string, "parts": [string x4-7], "steps": [string x4-6], "code": string, "safetyNote": string, "spike": {"kit": "SPIKE Essential" | "SPIKE Prime", "parts": [string x3-6], "blocks": [string x4-12], "note": string}}
 - parts: common kid kit parts only (micro:bit, battery pack, motors, wheels, servo, LEDs, buzzer, ultrasonic/light/sound sensor, cardboard, tape).
 - WHAT THE micro:bit ALREADY HAS BUILT IN (never list these as separate parts, never say to wire them up): a light sensor (input.lightLevel(), it uses the LED screen), a temperature sensor (input.temperature()), an accelerometer for shake/tilt (input.onGesture, input.acceleration), a compass (input.compassHeading()), buttons A and B, the 5x5 LED screen, a radio (not allowed here), and on V2 a microphone (input.soundLevel()), a speaker (music.playTone) and a touch logo. A plant light checker, a tilt alarm or a temperature display needs NOTHING but the micro:bit and a battery pack. Only add an external sensor when the built-in one cannot do the job (distance needs an ultrasonic sensor; moisture needs two wires in the soil read with pins.analogReadPin).
 - steps: short build steps in order, one sentence each.
 - The code MUST drive the parts the child chose. If the build has wheels or motors, the program must actually run them — a robot whose parts list says "two motors" and whose code only beeps and smiles has not been built. Match the movement to what they asked for: wheels turn, servos sweep, sensors are read and acted on.
-- code: a SHORT MakeCode-style JavaScript program for micro:bit (under 25 lines) that does the robot's job. Prefer core APIs only: basic, input, music, pins, led, control. 'radio' is not allowed. If the robot genuinely needs an extension (for example 'sonar' for an ultrasonic sensor), that is fine, but the FIRST line must be a comment telling the child to add it, like: // First: in MakeCode click Extensions and add \"sonar\". Never invent an API: every name you call must be a real micro:bit function. The code is parsed automatically before a child sees it. Add one comment per block explaining what it does in kid words.`;
+- code: a SHORT MakeCode-style JavaScript program for micro:bit (under 25 lines) that does the robot's job. Prefer core APIs only: basic, input, music, pins, led, control. 'radio' is not allowed. If the robot genuinely needs an extension (for example 'sonar' for an ultrasonic sensor), that is fine, but the FIRST line must be a comment telling the child to add it, like: // First: in MakeCode click Extensions and add \"sonar\". Never invent an API: every name you call must be a real micro:bit function. The code is parsed automatically before a child sees it. Add one comment per block explaining what it does in kid words.
+- spike: the SAME robot built with LEGO Education SPIKE instead, for classes that have SPIKE sets. SPIKE is coded with Word Blocks, LEGO's Scratch-based blocks, in the SPIKE app.
+  - kit: "SPIKE Prime" (Large Hub with a 5x5 light matrix and speaker, medium and large motors, distance sensor, color sensor, force sensor) or "SPIKE Essential" (Small Hub, small motors, color sensor, 3x3 light matrix). Pick Prime whenever the robot needs distance or force sensing.
+  - parts: the SPIKE parts with their hub ports, e.g. "Large Hub", "2 medium motors on ports A and B", "distance sensor on port C", plus LEGO wheels or beams it needs.
+  - blocks: the program as Word Blocks in order, ONE block per line, written exactly as the block reads in the SPIKE app with the values filled in (e.g. "when program starts", "set movement motors to A+B", "start moving forward", "wait until C is closer than 10 cm", "stop moving", "play beep 72 for 0.2 seconds", "forever", "if C is closer than 10 cm then"). Blocks inside forever, repeat or if are indented by two spaces. Only real SPIKE Word Blocks; never Python, never micro:bit names.
+  - note: one short sentence for the child. SPIKE has no microphone, temperature sensor or LED strip: if the robot senses sound or temperature, use the force sensor (a press) or the color sensor instead and say so here. Otherwise say which hub button starts the program.`;
     case "language":
       // Language Passport writes through language.ts; this is only reached if that path is bypassed.
       return `You write short picture books that teach children their first words in a new language.${COMMON_RULES}`;

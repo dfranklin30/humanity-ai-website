@@ -3,7 +3,7 @@
  *
  *   1. Make a hero      — a name, what they look like, how they are (saved)
  *   2. Put them in a …  — storybook, language book, movie, game, song, picture
- *   3. Remix            — anything you made (or found in the Arcade) into any other room
+ *   3. Remix            — anything you made (or found in the Hub) into any other room
  *   4. Ideas            — "what could I make next from this?"
  *
  * Every step is one Director's Order, and the class gets enough orders to walk
@@ -232,7 +232,7 @@ function PutIn({
   a: ArtifactMeta;
   busyId: string | null;
   onPut: (a: ArtifactMeta, mode: ModeId) => void;
-  onIdeas: (a: ArtifactMeta) => void;
+  onIdeas?: (a: ArtifactMeta) => void;
   disabled: boolean;
 }) {
   return (
@@ -258,14 +258,55 @@ function PutIn({
             </button>
           );
         })}
-      <button
-        type="button"
-        disabled={disabled || busyId !== null}
-        onClick={() => onIdeas(a)}
-        className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-extrabold text-emerald-800 ring-1 ring-emerald-200 transition hover:ring-emerald-400 disabled:opacity-50"
-      >
-        {busyId === `${a.id}:ideas` ? "Thinking…" : "💡 Ideas"}
-      </button>
+      {onIdeas && (
+        <button
+          type="button"
+          disabled={disabled || busyId !== null}
+          onClick={() => onIdeas(a)}
+          className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-extrabold text-emerald-800 ring-1 ring-emerald-200 transition hover:ring-emerald-400 disabled:opacity-50"
+        >
+          {busyId === `${a.id}:ideas` ? "Thinking…" : "💡 Ideas"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Remix a classmate's piece straight from the Hub: open a game in the Arcade
+ * (or anything in the Gallery), tap a room, and that room's form fills itself
+ * in from their piece. The child's own version is theirs; the original stays
+ * as it was. A game can become another game, so nothing is skipped here.
+ */
+export function RemixFromHub({ a, me, config, ticketsLeft, onOpenRoom }: { a: ArtifactMeta; me: ChildMe; config: StudioConfig; ticketsLeft: number; onOpenRoom: OpenRoom }) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const rooms = useMemo(() => {
+    const open = new Set(me.class.modes);
+    return PUT_IN.filter((p) => open.has(p.mode) && config.modes.some((m) => m.id === p.mode));
+  }, [me.class.modes, config.modes]);
+  if (!rooms.length) return null;
+
+  async function putIn(src: ArtifactMeta, mode: ModeId) {
+    setBusyId(`${src.id}:${mode}`);
+    setError(null);
+    try {
+      const r = await childRemixSuggest(src.id, mode);
+      onOpenRoom(mode, { remixFrom: src.id, sourceTitle: src.title, sourceKind: src.kind, values: r.values });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "That didn't work. Try again!");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-3xl bg-violet-50 p-4 ring-1 ring-violet-100" data-testid="hub-remix">
+      <p className="text-lg font-extrabold text-slate-900">🔁 Make your own version</p>
+      <p className="text-sm text-slate-600">Tap a room and the form fills itself in from this piece. Change anything you like before you press Make it. {a.kind === "game" ? "Pick Game to make your own spin on this game." : ""}</p>
+      <PutIn rooms={rooms} skip={null} busyId={busyId} a={a} onPut={putIn} disabled={me.class.locked || ticketsLeft === 0} />
+      {ticketsLeft === 0 && <p className="mt-2 text-xs font-semibold text-slate-500">You've used all your Director's Orders for today.</p>}
+      {error && <div className="mt-2"><Notice>{error}</Notice></div>}
     </div>
   );
 }

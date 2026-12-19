@@ -11,6 +11,7 @@ import { cx } from "../components/ui";
 import {
   ApiError,
   fAddChild,
+  fAddClassFacilitator,
   fAddFacilitator,
   fApprove,
   fChangePassword,
@@ -29,6 +30,7 @@ import {
   fPatchChild,
   fPatchClass,
   fProjector,
+  fRemoveClassFacilitator,
   fRequest,
   fRotateCode,
   fUnblock,
@@ -37,6 +39,7 @@ import {
   type ArtifactMeta,
   type ChildSummary,
   type ClassDetail,
+  type ClassFacilitator,
   type Facilitator,
   type ModeId,
   type PublicClass,
@@ -238,7 +241,7 @@ function Account({ me }: { me: Facilitator }) {
             e.preventDefault();
             try {
               await fAddFacilitator(nf);
-              setMsg(`Facilitator ${nf.email} added.`);
+              setMsg(`${nf.email} can sign in now with the temporary password and run classes. Ask them to change it under Account.`);
               setNf({ email: "", displayName: "", password: "", isAdmin: false });
             } catch (err) {
               setMsg(err instanceof ApiError ? err.message : "Could not add facilitator.");
@@ -264,6 +267,82 @@ function Account({ me }: { me: Facilitator }) {
 /* ------------------------------------------------------------------ *
  * Class dashboard
  * ------------------------------------------------------------------ */
+
+/** Who runs this class. Several adults can share one class: each signs in
+ *  with their own account and sees the same roster, feed and approvals. */
+function ClassFacilitators({ classId, me, list, onChange, onLeft }: {
+  classId: number;
+  me: Facilitator;
+  list: ClassFacilitator[];
+  onChange: (list: ClassFacilitator[]) => void;
+  onLeft: () => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const ownerId = list.find((f) => f.owner)?.id;
+  const canRemoveOthers = me.isAdmin || me.id === ownerId;
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-[240px] flex-1">
+          <h2 className="text-lg font-extrabold">Facilitators</h2>
+          <p className="text-xs text-slate-500">Everyone here can run this class: the roster, live feed, approvals and settings. Each person signs in with their own account.</p>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {list.map((f) => (
+              <li key={f.id} className="flex items-center gap-2 rounded-lg bg-violet-50 px-3 py-1.5 text-sm" title={f.email}>
+                <span className="font-bold text-violet-900">{f.displayName}</span>
+                {f.owner && <span className="text-xs font-semibold text-violet-700">created the class</span>}
+                {!f.owner && (canRemoveOthers || f.id === me.id) && (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-slate-500 underline underline-offset-2 hover:text-rose-700"
+                    onClick={async () => {
+                      if (!window.confirm(f.id === me.id ? "Leave this class?" : `Take ${f.displayName} off this class?`)) return;
+                      try {
+                        const r = await fRemoveClassFacilitator(classId, f.id);
+                        if (f.id === me.id && !me.isAdmin) return onLeft();
+                        onChange(r.facilitators);
+                      } catch (err) {
+                        setMsg(err instanceof ApiError ? err.message : "Could not update facilitators.");
+                      }
+                    }}
+                  >
+                    {f.id === me.id ? "leave" : "remove"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <form
+          className="flex min-w-[260px] flex-col gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            try {
+              const r = await fAddClassFacilitator(classId, email.trim());
+              onChange(r.facilitators);
+              setMsg(`${email.trim()} can now run this class.`);
+              setEmail("");
+            } catch (err) {
+              setMsg(err instanceof ApiError ? err.message : "Could not add that person.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <p className="text-sm font-bold text-slate-700">Add a facilitator to this class</p>
+          <input type="email" placeholder="Their Hub sign-in email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} data-testid="add-class-facilitator" />
+          <BigButton type="submit" variant="secondary" className="!px-4 !py-2 !text-base" disabled={busy || !email.includes("@")}>
+            Add
+          </BigButton>
+        </form>
+      </div>
+      {msg && <div className="mt-2"><Notice tone="info">{msg}</Notice></div>}
+    </Card>
+  );
+}
 
 const MODE_LABELS: Record<ModeId, string> = {
   game: "🎮 Game Maker",
@@ -403,7 +482,7 @@ function ClassDashboard({ config, me, classId, onGone }: { config: StudioConfig;
             <div className="flex items-center gap-1">
               <SmallBtn onClick={() => patch({ ticketLimit: Math.max(0, k.ticketLimit - 1) })}>−</SmallBtn>
               <span className="w-8 text-center text-lg font-extrabold">{k.ticketLimit}</span>
-              <SmallBtn onClick={() => patch({ ticketLimit: Math.min(20, k.ticketLimit + 1) })}>+</SmallBtn>
+              <SmallBtn onClick={() => patch({ ticketLimit: Math.min(40, k.ticketLimit + 1) })}>+</SmallBtn>
             </div>
           </div>
           <div className="mt-2 flex items-center justify-between text-sm">
@@ -450,6 +529,14 @@ function ClassDashboard({ config, me, classId, onGone }: { config: StudioConfig;
           )}
         </Card>
       </div>
+
+      <ClassFacilitators
+        classId={classId}
+        me={me}
+        list={detail.facilitators ?? []}
+        onChange={(facilitators) => setDetail((d) => (d ? { ...d, facilitators } : d))}
+        onLeft={onGone}
+      />
 
       {/* Approvals */}
       {detail.approvals.length > 0 && (

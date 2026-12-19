@@ -15,7 +15,7 @@ Design rationale: the *Kids AI Studio — Platform Design Brief* and
 | 🎨 Prompt Craft | Orders | fast | assembled prompt + image (facilitator-approved) |
 | 🧭 Quest Helper | Orders + chat | default | fact list / quiz / outline with "check me" flags |
 | 🎬 Video Maker | Orders | default + video model + TTS | three Sora shots cut into one movie with a title card and narration, every frame screened (facilitator-approved) |
-| 🤖 Robotics Lab | Orders + chat | default | parts, build steps, micro:bit MakeCode starter code, safety note |
+| 🤖 Robotics Lab | Orders + chat | default | parts, build steps, micro:bit MakeCode starter code, a LEGO SPIKE version (kit, parts, Word Blocks), safety note |
 | 📝 Homework Help | chat only | fast | Socratic tutoring, step by step, never just the answer |
 
 Every studio runs through the same pipeline: structured input → PII catcher →
@@ -116,6 +116,22 @@ as they do to a child's. Only the limits differ:
 | Screening | full | full — identical |
 
 Endpoints live under `/api/aik/hub` and all require a facilitator session.
+
+**Several facilitators per class.** The adult who creates a class owns it
+(`aik_classes.facilitator_id`); anyone who runs it can add more adults by their
+sign-in email (`aik_class_facilitators`, `POST/DELETE
+/facilitator/classes/:id/facilitators`). They need an account with facilitator
+access first (🔑 People, or an admin's "Add a facilitator", which makes a
+facilitator who can sign in at once). Co-facilitators see the same roster, feed,
+approvals and settings; only the owner or an admin can take someone else off.
+
+**Games.** Every game frame gets on-screen controls (a D-pad and an A button,
+shown on touch screens and behind a 🎮 switch elsewhere) and joystick/gamepad
+support, injected inside the sandbox by `studio/gameControls.ts`; both send the
+arrow keys and Space the game already listens for. A classmate's game opened in
+the Hub Arcade (or anything in the Gallery) has a "Make your own version" row
+that remixes it into any room. Adventures read each page aloud in the house
+ElevenLabs voice (`POST /artifacts/:id/speak-page`).
 `aik_projects` groups artifacts; `aik_artifacts.project_id` is the link.
 Week modules render at `/aiforkids/week/1..8` and `/aiforkids/hub/week/1..8`,
 both behind the same sign-in.

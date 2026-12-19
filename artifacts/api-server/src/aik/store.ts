@@ -393,6 +393,16 @@ export function ensureTables(): Promise<void> {
           note text NOT NULL DEFAULT '',
           created_at timestamptz NOT NULL DEFAULT now()
         )`);
+      /* Co-facilitators: more adults who may run a class besides the one
+       * who created it (aik_classes.facilitator_id stays the owner). */
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS aik_class_facilitators (
+          class_id integer NOT NULL REFERENCES aik_classes(id) ON DELETE CASCADE,
+          facilitator_id integer NOT NULL REFERENCES aik_facilitators(id) ON DELETE CASCADE,
+          added_by integer REFERENCES aik_facilitators(id) ON DELETE SET NULL,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          PRIMARY KEY (class_id, facilitator_id)
+        )`);
     })().catch((err) => {
       ready = null;
       throw err;
@@ -559,7 +569,57 @@ export async function createClass(facilitatorId: number, name: string, ticketLim
 export async function listClasses(facilitatorId: number, isAdmin: boolean): Promise<ClassRow[]> {
   await ensureTables();
   if (isAdmin) return rows<ClassRow>(await db.execute(sql`SELECT * FROM aik_classes WHERE kind = 'class' ORDER BY created_at DESC`));
-  return rows<ClassRow>(await db.execute(sql`SELECT * FROM aik_classes WHERE kind = 'class' AND facilitator_id = ${facilitatorId} ORDER BY created_at DESC`));
+  return rows<ClassRow>(
+    await db.execute(sql`
+      SELECT * FROM aik_classes
+       WHERE kind = 'class'
+         AND (facilitator_id = ${facilitatorId}
+              OR id IN (SELECT class_id FROM aik_class_facilitators WHERE facilitator_id = ${facilitatorId}))
+       ORDER BY created_at DESC`),
+  );
+}
+
+/** Owner, co-facilitator or admin: the adults who may run this class. */
+export async function canManageClass(f: Facilitator, klass: ClassRow): Promise<boolean> {
+  if (klass.facilitator_id === f.id || isAdminRole(f)) return true;
+  await ensureTables();
+  const r = one<{ n: string }>(
+    await db.execute(sql`SELECT count(*)::text AS n FROM aik_class_facilitators WHERE class_id = ${klass.id} AND facilitator_id = ${f.id}`),
+  );
+  return Number(r?.n ?? 0) > 0;
+}
+
+export type ClassFacilitator = { id: number; email: string; display_name: string; owner: boolean };
+
+/** The owner first, then co-facilitators in the order they were added. */
+export async function listClassFacilitators(klass: ClassRow): Promise<ClassFacilitator[]> {
+  await ensureTables();
+  return rows<ClassFacilitator>(
+    await db.execute(sql`
+      SELECT id, email, display_name, owner FROM (
+        SELECT f.id, f.email, f.display_name, true AS owner, NULL::timestamptz AS added_at
+          FROM aik_facilitators f WHERE f.id = ${klass.facilitator_id}
+        UNION ALL
+        SELECT f.id, f.email, f.display_name, false AS owner, cf.created_at AS added_at
+          FROM aik_class_facilitators cf JOIN aik_facilitators f ON f.id = cf.facilitator_id
+         WHERE cf.class_id = ${klass.id}
+      ) t
+      ORDER BY owner DESC, added_at`),
+  );
+}
+
+export async function addClassFacilitator(classId: number, facilitatorId: number, addedBy: number): Promise<void> {
+  await ensureTables();
+  await db.execute(sql`
+    INSERT INTO aik_class_facilitators (class_id, facilitator_id, added_by)
+    VALUES (${classId}, ${facilitatorId}, ${addedBy})
+    ON CONFLICT (class_id, facilitator_id) DO NOTHING`);
+}
+
+export async function removeClassFacilitator(classId: number, facilitatorId: number): Promise<boolean> {
+  await ensureTables();
+  const r = rows(await db.execute(sql`DELETE FROM aik_class_facilitators WHERE class_id = ${classId} AND facilitator_id = ${facilitatorId} RETURNING class_id`));
+  return r.length > 0;
 }
 
 export async function getClass(id: number): Promise<ClassRow | null> {
@@ -1238,7 +1298,7 @@ export async function listLounge(classId: number, facilitatorId: number): Promis
   return rows(
     await db.execute(sql`
       SELECT * FROM aik_lounge
-       WHERE facilitator_id = ${facilitatorId} AND (class_id IS NULL OR class_id = ${classId})
+       WHERE (facilitator_id = ${facilitatorId} AND class_id IS NULL) OR class_id = ${classId}
        ORDER BY created_at DESC`),
   );
 }
