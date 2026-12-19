@@ -213,12 +213,12 @@ async function requireChild(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-/** A facilitator may act on a class only if they own it (admins: any class). */
+/** A facilitator may act on a class only if they own it or co-facilitate it (admins: any class). */
 async function ownedClass(req: Request, res: Response): Promise<store.ClassRow | null> {
   const id = Number(req.params.id);
   const klass = Number.isInteger(id) ? await store.getClass(id) : null;
   const f = (req as FReq).facilitator;
-  if (!klass || (klass.facilitator_id !== f.id && !f.is_admin)) {
+  if (!klass || !(await store.canManageClass(f, klass))) {
     res.status(404).json({ error: "Class not found." });
     return null;
   }
@@ -578,7 +578,15 @@ export function registerAikRoutes(app: Express): void {
       const body = z.object({ email: z.string().email().max(200), password: z.string().min(12).max(200), displayName: z.string().min(1).max(80), isAdmin: z.boolean().optional() }).safeParse(req.body);
       if (!body.success) return void res.status(400).json({ error: "Email, display name and a 12+ character password are required." });
       if (await store.getFacilitatorByEmail(body.data.email)) return void res.status(409).json({ error: "That email already has an account." });
-      const created = await store.createFacilitator(body.data.email, await hashPassword(body.data.password), body.data.displayName, Boolean(body.data.isAdmin));
+      // An admin vouches for this person and hands them the temporary
+      // password, so the account can run classes and sign in straight away.
+      // (Without this it was a member stuck at "check your email": no
+      // confirmation email is sent for accounts made here.)
+      const isAdmin = Boolean(body.data.isAdmin);
+      const created = await store.createFacilitator(body.data.email, await hashPassword(body.data.password), body.data.displayName, isAdmin, {
+        role: isAdmin ? "admin" : "facilitator",
+        emailVerified: true,
+      });
       await store.audit(null, "facilitator", f.id, "facilitator_created", { id: created.id, email: created.email });
       res.json({ facilitator: publicFacilitator(created) });
     }),
@@ -633,7 +641,51 @@ export function registerAikRoutes(app: Express): void {
         approvals,
         // Roadmap 6.3: which doors children took after a held or blocked order, so the themes can be tuned.
         doors: await store.countDoors(klass.id, klass.session_started_at),
+        facilitators: (await store.listClassFacilitators(klass)).map(publicClassFacilitator),
       });
+    }),
+  );
+
+  /* Co-facilitators: several adults can run the same class. Anyone who runs
+   * the class can add another; the owner and admins can take one off, and a
+   * co-facilitator can take themselves off. The added person needs an account
+   * with facilitator access already (an admin grants it under People). */
+  app.post(
+    `${base}/facilitator/classes/:id/facilitators`,
+    requireRunClasses,
+    wrap(async (req, res) => {
+      const klass = await ownedClass(req, res);
+      if (!klass) return;
+      const f = (req as FReq).facilitator;
+      const body = z.object({ email: z.string().email().max(200) }).safeParse(req.body);
+      if (!body.success) return void res.status(400).json({ error: "Type the email they sign in with." });
+      const other = await store.getFacilitatorByEmail(body.data.email);
+      if (!other) return void res.status(404).json({ error: "No Hub account uses that email yet. Ask them to create one, then add them again." });
+      if (!store.canRunClasses(other)) {
+        return void res.status(400).json({ error: "That account can't run classes yet. An admin can give it facilitator access under 🔑 People." });
+      }
+      if (other.id !== klass.facilitator_id) await store.addClassFacilitator(klass.id, other.id, f.id);
+      await store.audit(klass.id, "facilitator", f.id, "class_facilitator_added", { id: other.id, email: other.email });
+      res.json({ facilitators: (await store.listClassFacilitators(klass)).map(publicClassFacilitator) });
+    }),
+  );
+
+  app.delete(
+    `${base}/facilitator/classes/:id/facilitators/:fid`,
+    requireRunClasses,
+    wrap(async (req, res) => {
+      const klass = await ownedClass(req, res);
+      if (!klass) return;
+      const f = (req as FReq).facilitator;
+      const fid = Number(req.params.fid);
+      if (!Number.isInteger(fid)) return void res.status(400).json({ error: "Pick a facilitator." });
+      if (fid === klass.facilitator_id) return void res.status(400).json({ error: "The person who created the class stays on it." });
+      if (fid !== f.id && klass.facilitator_id !== f.id && !store.isAdminRole(f)) {
+        return void res.status(403).json({ error: "Only the class owner or an admin can take someone else off." });
+      }
+      await store.removeClassFacilitator(klass.id, fid);
+      await store.audit(klass.id, "facilitator", f.id, "class_facilitator_removed", { id: fid });
+      res.json({ facilitators: (await store.listClassFacilitators(klass)).map(publicClassFacilitator) });
     }),
   );
 
@@ -647,7 +699,7 @@ export function registerAikRoutes(app: Express): void {
         .object({
           name: z.string().min(1).max(80).optional(),
           modes: z.array(z.enum(["game", "story", "prompt", "music", "quest", "video", "robot", "homework", "language", "advanced"])).optional(),
-          ticketLimit: z.number().int().min(0).max(50).optional(),
+          ticketLimit: z.number().int().min(0).max(40).optional(),
           chatTurnLimit: z.number().int().min(0).max(60).optional(),
           paused: z.boolean().optional(),
           locked: z.boolean().optional(),
@@ -863,7 +915,7 @@ export function registerAikRoutes(app: Express): void {
       if (!a) return void res.status(404).json({ error: "Not found." });
       const klass = await store.getClass(a.class_id);
       const f = (req as FReq).facilitator;
-      if (!klass || (klass.facilitator_id !== f.id && !f.is_admin)) return void res.status(404).json({ error: "Not found." });
+      if (!klass || !(await store.canManageClass(f, klass))) return void res.status(404).json({ error: "Not found." });
       const approve = Boolean(req.body?.approve);
       if (approve) await store.setArtifactApproved(a.id, true);
       else {
@@ -889,7 +941,7 @@ export function registerAikRoutes(app: Express): void {
     const r = await store.getRequest(Number(req.params.rid));
     const klass = r ? await store.getClass(r.class_id) : null;
     const f = (req as FReq).facilitator;
-    if (!r || !klass || (klass.facilitator_id !== f.id && !f.is_admin)) {
+    if (!r || !klass || !(await store.canManageClass(f, klass))) {
       res.status(404).json({ error: "Not found." });
       return null;
     }
@@ -987,7 +1039,7 @@ export function registerAikRoutes(app: Express): void {
       const r = await store.getRequest(Number(req.params.rid));
       const klass = r ? await store.getClass(r.class_id) : null;
       const f = (req as FReq).facilitator;
-      if (!r || !klass || (klass.facilitator_id !== f.id && !f.is_admin)) return void res.status(404).json({ error: "Not found." });
+      if (!r || !klass || !(await store.canManageClass(f, klass))) return void res.status(404).json({ error: "Not found." });
       res.json({ request: toPublicRequest(r) });
     }),
   );
@@ -1281,7 +1333,7 @@ export function registerAikRoutes(app: Express): void {
       const fac = (req as FReq).facilitator;
       if (body.data.classId) {
         const klass = await store.getClass(body.data.classId);
-        if (!klass || klass.facilitator_id !== fac.id) return void res.status(404).json({ error: "Class not found." });
+        if (!klass || !(await store.canManageClass(fac, klass))) return void res.status(404).json({ error: "Class not found." });
       }
       const row = await store.addLounge({ facilitatorId: fac.id, classId: body.data.classId ?? null, title: body.data.title.trim(), url: v.url, source: (body.data.source ?? "").trim(), note: (body.data.note ?? "").trim() });
       await store.audit(body.data.classId ?? null, "facilitator", fac.id, "lounge_added", { id: row.id, url: row.url });
@@ -1900,7 +1952,7 @@ export function registerAikRoutes(app: Express): void {
     const a = Number.isInteger(id) ? await store.getArtifact(id) : null;
     if (!a) return null;
     const klass = await store.getClass(a.class_id);
-    return klass && (klass.facilitator_id === f.id || f.is_admin) ? a : null;
+    return klass && (await store.canManageClass(f, klass)) ? a : null;
   }
 
   async function hubClassIds(req: Request): Promise<number[]> {
@@ -2145,7 +2197,7 @@ export function registerAikRoutes(app: Express): void {
     if (!allowed && fs) {
       const f = await store.getFacilitator(fs.id);
       const klass = await store.getClass(a.class_id);
-      allowed = Boolean(f && klass && (klass.facilitator_id === f.id || f.is_admin));
+      allowed = Boolean(f && klass && (await store.canManageClass(f, klass)));
     }
     if (!allowed) {
       res.status(404).json({ error: "Not found." });
@@ -2157,6 +2209,28 @@ export function registerAikRoutes(app: Express): void {
     }
     return a;
   }
+
+  /* Read one page of a choose-your-own-adventure aloud: the page, then its
+   * choices. Same voice as the picture books and movies (speak(): the house
+   * ElevenLabs voice, or the reader's chosen one), and the same rule as
+   * opening it: its maker, a classmate once it is in the Hub, or staff. */
+  app.post(
+    `${base}/artifacts/:aid/speak-page`,
+    wrap(async (req, res) => {
+      const a = await artifactAccess(req, res);
+      if (!a) return;
+      if (a.kind !== "adventure") return void res.status(400).json({ error: "Nothing to read here." });
+      if (!isTtsConfigured()) return void res.status(503).json({ error: "Read-aloud isn't switched on right now." });
+      const childId = req.session.aikChild?.id;
+      const reader = childId ? `c${childId}` : `f${req.session.aikFacilitator?.id}`;
+      if (!allow(`ttspage:${reader}`, 10)) return void res.status(429).json({ error: "Give the reader a moment to breathe!" });
+      const text = adventurePageScript(a.content, String(req.body?.pageId ?? ""));
+      if (!text) return void res.status(400).json({ error: "Nothing to read here." });
+      const audio = await speak(text, await pickedVoice(req.body?.voice));
+      await store.audit(a.class_id, childId ? "child" : "facilitator", childId ?? req.session.aikFacilitator?.id ?? null, "read_aloud", { artifactId: a.id, page: String(req.body?.pageId ?? "").slice(0, 40) });
+      res.json({ audio: audio.base64, mime: audio.mime });
+    }),
+  );
 
   /* A picture, clip or recording that belongs to an artifact. Served only when
    * the artifact itself references that exact file, so a guessed name finds
@@ -2370,6 +2444,27 @@ export function registerAikRoutes(app: Express): void {
 /* ------------------------------------------------------------------ *
  * Public shapes
  * ------------------------------------------------------------------ */
+
+/** What the reader says for one adventure page: the page, then the choices (or "The End"). */
+export function adventurePageScript(content: string, pageId: string): string | null {
+  let story: { start?: string; pages?: { id: string; text: string; choices?: { text: string }[] }[] };
+  try {
+    story = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  const pages = Array.isArray(story.pages) ? story.pages : [];
+  const page = pages.find((p) => p.id === (pageId || story.start)) ?? (pageId ? null : pages[0]);
+  if (!page?.text) return null;
+  const choices = Array.isArray(page.choices) ? page.choices : [];
+  if (!choices.length) return `${page.text} The End.`;
+  const options = choices.map((c, i) => `${choices.length > 1 ? `Choice ${i + 1}: ` : ""}${c.text}.`).join(" ");
+  return `${page.text} What do you do? ${options}`.slice(0, 2400);
+}
+
+function publicClassFacilitator(f: store.ClassFacilitator) {
+  return { id: f.id, email: f.email, displayName: f.display_name, owner: f.owner };
+}
 
 function publicFacilitator(f: store.Facilitator) {
   return {

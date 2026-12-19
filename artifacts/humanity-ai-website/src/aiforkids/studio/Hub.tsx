@@ -5,6 +5,8 @@
  *   Lounge   facilitator-curated videos and links; always available
  *   Gallery  shared books, movies, songs, pictures, quests, robots, websites, adventures
  *
+ * Anything opened on a shelf can be remixed into the child's own version.
+ *
  * There is one "Put in the Hub" action (in My stuff and on a fresh result);
  * the piece's kind decides the shelf. Facilitator approval still gates it,
  * and with the facilitator's switch on, the shelves show approved work from
@@ -12,11 +14,12 @@
  */
 import { useEffect, useState } from "react";
 import { cx } from "../components/ui";
-import { childHub, type ArtifactMeta } from "./api";
+import { childHub, type ArtifactMeta, type ChildMe, type StudioConfig } from "./api";
 import { ArtifactLoader, BigButton, Card, Spinner, kindEmoji } from "./components";
 import { RoomIcon, ROOM_THEME, type RoomId } from "./icons";
 import { Lounge } from "./Lounge";
 import { Avatar } from "./Avatar";
+import { RemixFromHub, type OpenRoom } from "./KidsRemix";
 
 export type HubShelf = "arcade" | "lounge" | "gallery";
 
@@ -26,7 +29,9 @@ const SHELVES: { id: HubShelf; label: string; blurb: string }[] = [
   { id: "gallery", label: "Gallery", blurb: "Books, movies, songs, pictures, quests, robots, websites and adventures from the club." },
 ];
 
-export function Hub({ shelf, onShelf }: { shelf: HubShelf; onShelf: (s: HubShelf) => void }) {
+export type HubRemix = { me: ChildMe; config: StudioConfig; ticketsLeft: number; onOpenRoom: OpenRoom };
+
+export function Hub({ shelf, onShelf, remix }: { shelf: HubShelf; onShelf: (s: HubShelf) => void; remix?: HubRemix }) {
   const [data, setData] = useState<{ arcade: ArtifactMeta[]; gallery: ArtifactMeta[]; acrossClasses: boolean } | null>(null);
   const [open, setOpen] = useState<ArtifactMeta | null>(null);
 
@@ -87,6 +92,7 @@ export function Hub({ shelf, onShelf }: { shelf: HubShelf; onShelf: (s: HubShelf
             </BigButton>
           </div>
           <ArtifactLoader id={open.id} />
+          {remix && <RemixFromHub a={open} {...remix} />}
         </Card>
       )}
 

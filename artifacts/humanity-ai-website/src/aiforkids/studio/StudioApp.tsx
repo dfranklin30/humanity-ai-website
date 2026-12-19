@@ -753,7 +753,21 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
         />
       )}
 
-      {tab === "hub" && <Hub shelf={hubShelf} onShelf={setHubShelf} />}
+      {tab === "hub" && (
+        <Hub
+          shelf={hubShelf}
+          onShelf={setHubShelf}
+          remix={{
+            me,
+            config,
+            ticketsLeft,
+            onOpenRoom: (id, from) => {
+              openModule(id, from);
+              setTab("make");
+            },
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -907,6 +921,21 @@ function SpeakButton({ artifactId }: { artifactId: number }) {
 }
 
 function TicketMeter({ used, limit }: { used: number; limit: number }) {
+  // A class can have up to 40 orders: past a dozen tickets, a count and a bar fit a phone better than a row of 🎟️.
+  if (Math.max(limit, used) > 12) {
+    const left = Math.max(0, limit - used);
+    return (
+      <div className="flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 ring-1 ring-amber-200" title="Director's Orders left today">
+        <span className="text-sm font-bold text-amber-800">🎟️ Orders</span>
+        <span className="h-2 w-24 overflow-hidden rounded-full bg-amber-100 sm:w-40" aria-hidden>
+          <span className="block h-full rounded-full bg-amber-400" style={{ width: `${limit ? (left / limit) * 100 : 0}%` }} />
+        </span>
+        <span className="text-sm font-extrabold text-amber-900">
+          {left} of {limit} left
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 ring-1 ring-amber-200" title="Director's Orders left today">
       <span className="text-sm font-bold text-amber-800">Orders</span>

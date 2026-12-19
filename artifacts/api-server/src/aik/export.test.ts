@@ -38,6 +38,16 @@ test("a robot exports as a build sheet with the code", async () => {
   assert.match(f.bytes.toString("utf8"), /Batteries only/);
 });
 
+test("a robot with a LEGO SPIKE version prints its Word Blocks; one without leaves the section out", async () => {
+  const spike = { kit: "SPIKE Prime", parts: ["Large Hub", "distance sensor on port C"], blocks: ["when program starts", "forever", "  if C is closer than 10 cm then"], note: "Press the center button." };
+  const html = (await exportArtifact(row("robot", JSON.stringify({ name: "Snack Scout", parts: [], steps: [], code: "", spike })))).bytes.toString("utf8");
+  assert.match(html, /LEGO SPIKE version \(SPIKE Prime, Word Blocks\)/);
+  assert.match(html, /forever\n  if C is closer than 10 cm then/);
+  assert.match(html, /Press the center button/);
+  const plain = (await exportArtifact(row("robot", JSON.stringify({ name: "Snack Scout", parts: [], steps: [], code: "" })))).bytes.toString("utf8");
+  assert.doesNotMatch(plain, /SPIKE/);
+});
+
 test("a storyboard with no clips exports as a printable storyboard; a chat as text", async () => {
   const v = await exportArtifact(row("video", JSON.stringify({ format: "movie", title: "Robot Gardener", style: "cartoon", shots: [{ shot: 1, description: "A robot waters flowers." }], madeWith: {} })));
   assert.equal(v.name, "Star Catcher - storyboard.html");

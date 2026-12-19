@@ -261,6 +261,9 @@ export const childSubmit = (body: { mode: ModeId; kind: "create" | "change" | "c
 export const childSpeak = (artifactId: number, voice?: VoiceChoice | null) =>
   call<{ audio: string; mime: string }>("POST", `/child/artifacts/${artifactId}/speak`, voice ? { voice } : undefined);
 export const childVoices = () => call<{ voices: VoiceOption[] }>("GET", "/child/voices");
+/** One adventure page read aloud (works for the Studio, the Hub Gallery and staff). */
+export const speakAdventurePage = (artifactId: number, pageId: string, voice?: VoiceChoice | null) =>
+  call<{ audio: string; mime: string }>("POST", `/artifacts/${artifactId}/speak-page`, voice ? { pageId, voice } : { pageId });
 
 /* The Hero Guide */
 export type GuideGo = "remix" | "make" | "hub" | "arcade" | "gallery" | "lounge";
@@ -348,8 +351,12 @@ export const fChangePassword = (current: string, next: string) => call<{ ok: tru
 export const fAddFacilitator = (body: { email: string; password: string; displayName: string; isAdmin?: boolean }) => call<{ facilitator: Facilitator }>("POST", "/facilitator/facilitators", body);
 export const fClasses = () => call<{ classes: PublicClass[] }>("GET", "/facilitator/classes");
 export const fCreateClass = (name: string) => call<{ class: PublicClass }>("POST", "/facilitator/classes", { name });
-export type ClassDetail = { class: PublicClass; children: ChildSummary[]; requests: StudioRequest[]; approvals: ArtifactMeta[]; doors?: Record<string, number> };
+export type ClassFacilitator = { id: number; email: string; displayName: string; owner: boolean };
+export type ClassDetail = { class: PublicClass; children: ChildSummary[]; requests: StudioRequest[]; approvals: ArtifactMeta[]; doors?: Record<string, number>; facilitators?: ClassFacilitator[] };
 export const fClass = (id: number) => call<ClassDetail>("GET", `/facilitator/classes/${id}`);
+export const fAddClassFacilitator = (classId: number, email: string) => call<{ facilitators: ClassFacilitator[] }>("POST", `/facilitator/classes/${classId}/facilitators`, { email });
+export const fRemoveClassFacilitator = (classId: number, facilitatorId: number) =>
+  call<{ facilitators: ClassFacilitator[] }>("DELETE", `/facilitator/classes/${classId}/facilitators/${facilitatorId}`);
 export const fPatchClass = (id: number, patch: Partial<{ name: string; modes: ModeId[]; ticketLimit: number; chatTurnLimit: number; paused: boolean; locked: boolean; soundEnabled: boolean; advancedEnabled: boolean; hubAllClasses: boolean; micEnabled: boolean }>) =>
   call<{ class: PublicClass }>("PATCH", `/facilitator/classes/${id}`, patch);
 export const fNewSession = (id: number) => call<{ class: PublicClass }>("POST", `/facilitator/classes/${id}/new-session`);

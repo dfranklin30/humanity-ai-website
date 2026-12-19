@@ -7,6 +7,7 @@ import { ChoiceField, MicButton, pickOne } from "./ChoiceField";
 import { Avatar } from "./Avatar";
 import { getArtifact, mediaSrc, downloadUrl, bookPdfUrl, type Artifact, type ArtifactMeta, type Book, type Movie, type FieldDef, type ModeDef, type StudioRequest, type FileLink, type Hero, exportUrl, wordsUrl } from "./api";
 import { SiteView, AdventureView } from "./AdvancedViews";
+import { withGameControls } from "./gameControls";
 
 /* ------------------------------------------------------------------ *
  * Primitives sized for small hands and projectors
@@ -96,13 +97,16 @@ export function Spinner({ label }: { label?: string }) {
  * allow-popups, allow-top-navigation or allow-forms here.
  * ------------------------------------------------------------------ */
 
-export function GameFrame({ html, title, tall }: { html: string; title: string; tall?: boolean }) {
+export function GameFrame({ html, title, tall, controls }: { html: string; title: string; tall?: boolean; controls?: boolean }) {
+  const doc = useMemo(() => (controls ? withGameControls(html) : html), [html, controls]);
   return (
     <iframe
       title={title}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      srcDoc={html}
+      // Joysticks and gamepads: the controls script reads them inside the frame.
+      allow="gamepad"
+      srcDoc={doc}
       // The frame has to fit the card it lives in. A 900x560 canvas inside a
       // ~570px column clipped the right-hand side and pushed "Play Again" below
       // the fold, so a finished game looked broken before anyone pressed a key.
@@ -152,6 +156,43 @@ export function ArtifactView(props: { artifact: Artifact; compact?: boolean; /**
   );
 }
 
+/** The LEGO SPIKE version of a robot plan (Robotics Lab). */
+type SpikePlan = { kit?: string; parts?: string[]; blocks?: string[]; note?: string };
+
+/** Word Blocks are Scratch blocks: colour each line by the palette it comes from in the SPIKE app. */
+function spikeBlockColor(line: string): string {
+  const t = line.trim().toLowerCase();
+  if (/^when\b/.test(t)) return "bg-amber-300 text-amber-950";
+  if (/^(forever|repeat|if|else|wait|stop other|stop and exit)\b/.test(t)) return "bg-orange-400 text-orange-950";
+  if (/\b(move|moving|movement|steer)\b/.test(t)) return "bg-pink-400 text-pink-950";
+  if (/\b(motor|run|speed|position)\b/.test(t)) return "bg-sky-400 text-sky-950";
+  if (/\b(light|turn on|write|pixel|image|brightness)\b/.test(t)) return "bg-violet-400 text-violet-950";
+  if (/\b(sound|beep|play)\b/.test(t)) return "bg-fuchsia-400 text-fuchsia-950";
+  if (/\b(set|change) .*(variable|to)\b/.test(t)) return "bg-orange-300 text-orange-950";
+  return "bg-teal-300 text-teal-950";
+}
+
+function SpikeBlocks({ spike }: { spike: SpikePlan }) {
+  return (
+    <div className="rounded-2xl bg-amber-50 p-4 ring-2 ring-amber-200" data-testid="spike-blocks">
+      <p className="text-xs font-bold uppercase tracking-wide text-amber-700">🧱 LEGO SPIKE version · {spike.kit ?? "SPIKE Prime"} · Word Blocks</p>
+      {spike.parts?.length ? <ul className="mt-1 list-disc pl-5 text-sm text-slate-800">{spike.parts.map((x, i) => <li key={i}>{x}</li>)}</ul> : null}
+      <p className="mt-2 text-sm text-slate-700">In the SPIKE app, start a Word Blocks project and stack these blocks in order. Blocks pushed in go inside the one above.</p>
+      <div className="mt-2 flex flex-col items-start gap-1">
+        {(spike.blocks ?? []).map((line, i) => {
+          const indent = line.length - line.trimStart().length;
+          return (
+            <span key={i} className={cx("rounded-lg px-3 py-1 text-sm font-bold shadow-sm", spikeBlockColor(line))} style={{ marginLeft: `${indent * 0.75}rem` }}>
+              {line.trim()}
+            </span>
+          );
+        })}
+      </div>
+      {spike.note && <p className="mt-2 text-sm font-semibold text-amber-900">{spike.note}</p>}
+    </div>
+  );
+}
+
 function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact; compact?: boolean; showFidelity?: boolean }) {
   if (artifact.kind === "hero") {
     let hero: Hero | null = null;
@@ -165,7 +206,7 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
   if (artifact.kind === "game")
     return (
       <div className="space-y-3">
-        <GameFrame html={artifact.content} title={artifact.title} tall={!compact} />
+        <GameFrame html={artifact.content} title={artifact.title} tall={!compact} controls />
         {!compact && (
           <a href={downloadUrl(artifact.id)} className="inline-block rounded-2xl bg-white px-4 py-2 text-base font-bold text-violet-800 ring-2 ring-violet-200 hover:bg-violet-50">
             ⬇️ Download the game (plays in any browser)
@@ -262,7 +303,7 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
   }
 
   if (artifact.kind === "robot") {
-    let r: { name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string } = {};
+    let r: { name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string; spike?: SpikePlan } = {};
     try {
       r = JSON.parse(artifact.content);
     } catch {
@@ -287,6 +328,7 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
           <p className="text-xs font-bold uppercase tracking-wide text-violet-300">micro:bit starter code (paste into MakeCode → JavaScript)</p>
           <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs leading-relaxed">{r.code}</pre>
         </div>
+        {r.spike?.blocks?.length ? <SpikeBlocks spike={r.spike} /> : null}
       </div>
     );
   }

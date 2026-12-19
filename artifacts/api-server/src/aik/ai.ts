@@ -930,6 +930,12 @@ function realRobotMock(): string {
         steps: ["Build a cardboard box body and tape the micro:bit on top.", "Attach the wheels and motors to the bottom.", "Point the distance sensor forward.", "Load the code and press A to start."],
         code: "// First: in MakeCode click Extensions and add \\\"sonar\\\".\ninput.onButtonPressed(Button.A, function () {\n  basic.showIcon(IconNames.Happy)\n  basic.forever(function () {\n    if (sonar.ping(DigitalPin.P1, DigitalPin.P2, PingUnit.Centimeters) < 10) {\n      music.playTone(Note.C5, music.beat(BeatFraction.Half))\n    }\n  })\n})",
         safetyNote: "Batteries only. No plugging into the wall. Ask a grown-up before using scissors.",
+        spike: {
+          kit: "SPIKE Prime",
+          parts: ["Large Hub", "2 medium motors on ports A and B", "distance sensor on port C", "2 wheels"],
+          blocks: ["when program starts", "set movement motors to A+B", "start moving forward", "wait until C is closer than 10 cm", "stop moving", "play beep 72 for 0.2 seconds"],
+          note: "Press the hub's center button to start the program.",
+        },
       });
 }
 

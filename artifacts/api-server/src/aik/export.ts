@@ -113,13 +113,21 @@ export async function exportArtifact(a: ArtifactRow): Promise<ExportFile> {
       }
 
       case "robot": {
-        const r = parse<{ name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string }>(a.content) ?? {};
+        const r =
+          parse<{ name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string; spike?: { kit?: string; parts?: string[]; blocks?: string[]; note?: string } }>(a.content) ?? {};
         const body =
           `<p>${esc(r.job ?? "")}</p>` +
           (r.safetyNote ? `<p class="note">🦺 ${esc(r.safetyNote)}</p>` : "") +
           `<h2>Parts</h2><ul>${(r.parts ?? []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` +
           `<h2>Build steps</h2><ol>${(r.steps ?? []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` +
-          `<h2>micro:bit starter code (paste into MakeCode → JavaScript)</h2><pre>${esc(r.code ?? "")}</pre>`;
+          `<h2>micro:bit starter code (paste into MakeCode → JavaScript)</h2><pre>${esc(r.code ?? "")}</pre>` +
+          (r.spike?.blocks?.length
+            ? `<h2>LEGO SPIKE version (${esc(r.spike.kit ?? "SPIKE Prime")}, Word Blocks)</h2>` +
+              `<ul>${(r.spike.parts ?? []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` +
+              `<p>In the SPIKE app, start a Word Blocks project and stack these blocks in order (indented blocks go inside the one above):</p>` +
+              `<pre>${esc(r.spike.blocks.join("\n"))}</pre>` +
+              (r.spike.note ? `<p class="note">${esc(r.spike.note)}</p>` : "")
+            : "");
         return { name: `${base} - build sheet.html`, mime: "text/html; charset=utf-8", bytes: sheet(r.name ?? a.title, body, "Robotics Lab · build sheet") };
       }
 

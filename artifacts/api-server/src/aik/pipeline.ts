@@ -101,10 +101,13 @@ export type PublicClass = {
   code: string;
   modes: string[];
   ticketLimit: number;
+  chatTurnLimit: number;
   paused: boolean;
   locked: boolean;
   soundEnabled: boolean;
   micEnabled: boolean;
+  advancedEnabled: boolean;
+  hubAllClasses: boolean;
   sessionStartedAt: string;
   createdAt: string;
 };
@@ -116,10 +119,13 @@ export function toPublicClass(c: ClassRow): PublicClass {
     code: c.code,
     modes: store.parseModes(c.modes),
     ticketLimit: c.ticket_limit,
+    chatTurnLimit: c.chat_turn_limit,
     paused: c.paused,
     locked: c.locked,
     soundEnabled: c.sound_enabled,
     micEnabled: c.mic_enabled,
+    advancedEnabled: c.advanced_enabled,
+    hubAllClasses: c.hub_all_classes,
     sessionStartedAt: c.session_started_at,
     createdAt: c.created_at,
   };
@@ -830,13 +836,39 @@ async function runMovie(req: RequestRow, storyboard: NewArtifact, flags: Flag[])
   );
 }
 
+/**
+ * The LEGO SPIKE version of a robot plan: the kit, its parts and the Word
+ * Blocks (LEGO's Scratch-based blocks) in order. Optional: a plan without it,
+ * or with one that is malformed, still ships with its micro:bit code.
+ */
+export type SpikePlan = { kit: "SPIKE Essential" | "SPIKE Prime"; parts: string[]; blocks: string[]; note: string };
+
+export function cleanSpike(v: unknown): SpikePlan | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as { kit?: unknown; parts?: unknown; blocks?: unknown; note?: unknown };
+  if (!Array.isArray(o.blocks) || !o.blocks.length) return null;
+  const kit = /essential/i.test(String(o.kit ?? "")) ? "SPIKE Essential" : "SPIKE Prime";
+  const parts = (Array.isArray(o.parts) ? o.parts : []).slice(0, 8).map((x) => stripLinks(String(x).trim().slice(0, 80))).filter(Boolean);
+  // Keep the indentation that shows which blocks sit inside forever / repeat / if.
+  const blocks = o.blocks
+    .slice(0, 16)
+    .map((x) => {
+      const line = String(x).replace(/\t/g, "  ").replace(/\s+$/, "");
+      const indent = Math.min(6, line.length - line.trimStart().length);
+      return " ".repeat(indent) + stripLinks(line.trim().slice(0, 100));
+    })
+    .filter((x) => x.trim());
+  if (!blocks.length) return null;
+  return { kit, parts, blocks, note: stripLinks(String(o.note ?? "").trim().slice(0, 200)) };
+}
+
 /** Studios whose JSON output gets the critique-and-polish pass. */
 const REFINABLE = new Set(["quest", "robot", "music"]);
 
 /** Enough of the shape for the model to return the same object, corrected. */
 const SCHEMA_HINTS: Record<string, string> = {
   quest: '{"title": string, "items": [{"text": string, "checkMe": boolean, "sourceHint": string}], "nextIdea": string}',
-  robot: '{"name": string, "job": string, "parts": [string], "steps": [string], "code": string, "safetyNote": string}',
+  robot: '{"name": string, "job": string, "parts": [string], "steps": [string], "code": string, "safetyNote": string, "spike": {"kit": string, "parts": [string], "blocks": [string], "note": string}}',
   music: '{"title": string, "lyrics": string, "musicPrompt": string, "tip": string}',
 };
 
@@ -1170,12 +1202,13 @@ async function buildArtifact(
   }
 
   if (modeId === "robot") {
-    const j = extractJson<{ name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string }>(raw);
+    const j = extractJson<{ name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string; spike?: unknown }>(raw);
     if (!j || !Array.isArray(j.parts) || !Array.isArray(j.steps) || !j.code) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
     const code = String(j.code).slice(0, 4000);
     const codeFlags = scanGameCode(code, true).filter((f) => f.category.startsWith("network") || f.category.startsWith("escape") || f.category === "code:url");
     if (codeFlags.length) return { ok: false, retryable: false, blocked: false, message: KID_MESSAGES.failed, flags: codeFlags };
-    const text = [j.name, j.job, ...(j.parts ?? []), ...(j.steps ?? []), j.safetyNote].join("\n");
+    const spike = cleanSpike(j.spike);
+    const text = [j.name, j.job, ...(j.parts ?? []), ...(j.steps ?? []), j.safetyNote, ...(spike ? [...spike.parts, ...spike.blocks, spike.note] : [])].join("\n");
     const out = await screenOutputText(text);
     if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
     const title = String(j.name ?? fallbackTitle).slice(0, 40);
@@ -1186,6 +1219,7 @@ async function buildArtifact(
       steps: (j.steps ?? []).slice(0, 8).map((x) => stripLinks(String(x).slice(0, 200))),
       code,
       safetyNote: stripLinks(String(j.safetyNote ?? "Batteries only. Ask a grown-up before using tools.").slice(0, 240)),
+      ...(spike ? { spike } : {}),
     });
     return { ok: true, artifact: { kind: "robot", title, content, mime: "application/json", summary: stripLinks(String(j.job ?? "").slice(0, 120)), approved: true } };
   }
