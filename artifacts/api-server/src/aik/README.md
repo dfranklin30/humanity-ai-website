@@ -157,6 +157,20 @@ own window beside the Studio (spike.legoeducation.com cannot be framed).
 - In Robotics Lab "LEGO" is not screened as a brand (`screeningText`), and
   fixed-choice values are never screened anywhere: they are our own words.
 - Robots made before missions keep their old view and their old change prompt.
+- **"I'm stuck"** opens the helper chat on that step: the chat carries
+  `coachRobot`/`coachStep`, and `robotCoachStep` loads the child's own robot,
+  the step and the hints they have opened into the prompt
+  (`robotCoachPrompt`). Before hint 2 the helper may not say the block; a reply
+  that does (`leaksBlocks`) is rewritten once, then replaced. A test that went
+  wrong ("It spun in circles") is sent to the helper straight away. Care
+  checks, screening, turn limits and the feed are the same as any chat.
+- **📸 Check my build** (`POST /child/robots/:id/check`, build steps only): the
+  photo is made small in the browser, screened by Content Safety (fails closed
+  where screening is required), looked at once by the vision model against
+  that step's check question (`checkBuildPhoto`), and dropped. A person in view
+  gets "try again with just your robot"; anything unreadable becomes "check it
+  with your eyes". Only the verdict's words are kept on the step;
+  `robotPhotoChecksPerStep` (12) caps it.
 
 ## The Remix workflow for children (`/aiforkids/studio` → Remix)
 

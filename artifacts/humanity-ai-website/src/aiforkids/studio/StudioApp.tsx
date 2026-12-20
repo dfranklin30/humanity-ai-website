@@ -45,6 +45,8 @@ import { HeroGuide } from "./HeroGuide";
 import { DESK_TOOLS, DESK_SUBJECTS, ROBOT_SENSES, type DeskTool, type DeskSubject, type RobotKit } from "./api";
 import { RobotViewContext } from "./RobotMission";
 
+type RobotCoach = { robotId: number; stepId: string; label: string };
+
 /** Robotics Lab: "It senses" offers only what the class's LEGO SPIKE set can sense. */
 function robotSenses(kit: RobotKit) {
   return (key: string) => (key === "senses" ? ROBOT_SENSES[kit] : undefined);
@@ -290,6 +292,8 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
   const [busy, setBusy] = useState(false);
   const [chat, setChat] = useState<{ convoId: number | null; messages: ChatMsg[]; busy: boolean }>({ convoId: null, messages: [], busy: false });
   const [showChat, setShowChat] = useState(false);
+  // Robotics Lab: the mission step the helper chat is about, after "I'm stuck".
+  const [coach, setCoach] = useState<RobotCoach | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -323,6 +327,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
   function openModule(id: ModeId | null, from?: KidStart) {
     setModeId(id);
     setProject(null);
+    setCoach(null);
     setActive(null);
     setStart(from ?? null);
     setPrefill(null);
@@ -411,12 +416,14 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
   const [deskTool, setDeskTool] = useState<DeskTool>("hint");
   const [deskSubject, setDeskSubject] = useState<DeskSubject | null>(null);
 
-  async function sendChat(text: string) {
+  async function sendChat(text: string, coachFor: RobotCoach | null = mode?.id === "robot" ? coach : null) {
     if (!mode) return;
     const desk = mode.id === "homework" ? { tool: deskTool, ...(deskSubject ? { subject: deskSubject } : {}) } : {};
+    // Robotics Lab "I'm stuck": the helper is told which robot and which mission step this is about.
+    const coaching: Record<string, string> = coachFor ? { coachRobot: String(coachFor.robotId), coachStep: coachFor.stepId } : {};
     setChat((c) => ({ ...c, messages: [...c.messages, { role: "user", text }], busy: true }));
     try {
-      const { request } = await childSubmit({ mode: mode.id, kind: "chat", projectArtifactId: chat.convoId ?? undefined, input: { message: text, ...desk } });
+      const { request } = await childSubmit({ mode: mode.id, kind: "chat", projectArtifactId: chat.convoId ?? undefined, input: { message: text, ...desk, ...coaching } });
       const settled = await waitForRequest(request.id, childRequest, undefined, 120_000);
       const reply = settled.status === "done" ? settled.message ?? "…" : settled.message ?? "Let's try that a different way.";
       setChat((c) => ({ convoId: settled.resultArtifactId ?? c.convoId, messages: [...c.messages, { role: settled.status === "done" ? "assistant" : "system", text: reply }], busy: false }));
@@ -633,7 +640,20 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                   {ticketsLeft === 0 && <div className="mt-3"><Notice>You've used all your Director's Orders for today. Time to play and test!</Notice></div>}
                 </Card>
                 {showChat && mode.interaction === "both" && (
-                  <ChatPanel mode={mode} messages={chat.messages} onSend={sendChat} busy={chat.busy} turnsLeft={chatsLeft} maxChars={config.maxChatChars} avatar={me.child.avatar} mic={me.class.micEnabled !== false} />
+                  <>
+                    {mode.id === "robot" && coach && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm ring-1 ring-amber-200" data-testid="coach-banner">
+                        <span className="font-bold text-amber-900">🤖 Helping with: {coach.label}</span>
+                        <button type="button" disabled={chat.busy} onClick={() => void sendChat("I'm stuck on this step.")} className="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-violet-800 ring-1 ring-violet-200 hover:ring-violet-400 disabled:opacity-50">
+                          🤔 I'm stuck on this step
+                        </button>
+                        <button type="button" onClick={() => setCoach(null)} className="ml-auto text-xs font-semibold text-slate-500 underline underline-offset-2">
+                          not this step
+                        </button>
+                      </div>
+                    )}
+                    <ChatPanel mode={mode} messages={chat.messages} onSend={(t) => void sendChat(t)} busy={chat.busy} turnsLeft={chatsLeft} maxChars={config.maxChatChars} avatar={me.child.avatar} mic={me.class.micEnabled !== false} />
+                  </>
                 )}
                 {mode.id === "robot" && <SpikeLaunchCard kit={robotKit} />}
                 {!showChat && (
@@ -706,7 +726,19 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                         )}
                       </div>
                     </div>
-                    <RobotViewContext.Provider value={{ audience: "kid", interactive: true, onStuck: () => setShowChat(true) }}>
+                    <RobotViewContext.Provider
+                      value={{
+                        audience: "kid",
+                        interactive: true,
+                        onStuck: (step) => {
+                          const next = { robotId: project.id, stepId: step.id, label: step.label };
+                          setCoach(next);
+                          setShowChat(true);
+                          // A test that went wrong goes straight to the helper with what happened.
+                          if (step.detail) void sendChat(`I tested it: ${step.detail}.`, next);
+                        },
+                      }}
+                    >
                       <ArtifactLoader id={project.id} />
                     </RobotViewContext.Provider>
                     {project.published && (

@@ -993,7 +993,15 @@ function mockRobotMission(system: string): string {
 }
 
 function mockText(opts: TextCallOptions): string {
+  // Robotics Lab coach: quote the step it was given, so a test can see the context arrived.
+  if (opts.mockKind === "chat" && /COACHING ONE STEP/.test(opts.system)) {
+    const step = /\(step \d+ of \d+\): "([^"]+)"/.exec(opts.system)?.[1] ?? "this step";
+    return `Let's look at this step together: "${step}". What do you see right now?`;
+  }
   switch (opts.mockKind) {
+    // Robotics Lab photo check: a fixed, friendly verdict.
+    case "build_check":
+      return JSON.stringify({ person: false, looksRight: true, saw: "Two white motors, one on each side of the hub.", tip: "" });
     // The kid-safe rewrite (autofix.ts): [[unsafe]] comes out and any word the
     // blocklist named becomes a foam noodle. [[stuck]] is left in on purpose.
     case "rewrite": {

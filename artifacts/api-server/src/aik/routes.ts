@@ -22,7 +22,7 @@ import * as store from "./store";
 import { hashPassword, verifyPassword } from "../auth";
 import { logger } from "../lib/logger";
 import { publicModes, getMode } from "./modes";
-import { runRequest, stashPhoto, subscribe, publish, toPublicRequest, toChildRequest, toPublicClass, REMIX_FROM_KEY, PROJECT_KEY, missionOf, missionStepIds, applyStepAction, type RobotSummary } from "./pipeline";
+import { runRequest, stashPhoto, subscribe, publish, toPublicRequest, toChildRequest, toPublicClass, REMIX_FROM_KEY, PROJECT_KEY, missionOf, missionStepIds, applyStepAction, robotCoachStep, checkBuildPhoto, type RobotSummary } from "./pipeline";
 import { filesOf, representation, kindName, suggestValues, generateIdeas, runHeroJob, validateHero, parseHero, REMIX_TOOLS, HERO_STYLES } from "./remix";
 import { listVoices, findVoice } from "./voices";
 import { KID_MESSAGES, contentSafetyImage, screenInput } from "./safety";
@@ -1274,8 +1274,14 @@ export function registerAikRoutes(app: Express): void {
       // Keep only known fields; the pipeline validates values.
       const input: Record<string, string> = {};
       if (body.data.kind === "change") input.change = String(body.data.input.change ?? "").slice(0, aikConfig.maxFieldChars);
-      else if (body.data.kind === "chat") input.message = String(body.data.input.message ?? "").slice(0, aikConfig.maxChatChars);
-      else for (const f of mode.createFields) if (body.data.input[f.key] !== undefined) input[f.key] = String(body.data.input[f.key]).slice(0, f.maxChars ?? aikConfig.maxFieldChars);
+      else if (body.data.kind === "chat") {
+        input.message = String(body.data.input.message ?? "").slice(0, aikConfig.maxChatChars);
+        // Robotics Lab "I'm stuck": the robot and step the question is about (checked against the child in the pipeline).
+        if (mode.id === "robot" && body.data.input.coachRobot && body.data.input.coachStep) {
+          input.coachRobot = String(body.data.input.coachRobot).slice(0, 12);
+          input.coachStep = String(body.data.input.coachStep).slice(0, 8);
+        }
+      } else for (const f of mode.createFields) if (body.data.input[f.key] !== undefined) input[f.key] = String(body.data.input[f.key]).slice(0, f.maxChars ?? aikConfig.maxFieldChars);
       // Remix: a child may start from their own piece, or from one a classmate put in the Arcade.
       if (body.data.kind === "create" && body.data.remixFrom) {
         const src = await store.getArtifact(body.data.remixFrom);
@@ -1589,6 +1595,45 @@ export function registerAikRoutes(app: Express): void {
       const total = missionStepIds(own.mission).length;
       publish(klass.id, { type: "coach", robot: robotSummaryOf(child.id, own.a.id, own.a.title, steps, total) });
       res.json({ steps, total });
+    }),
+  );
+
+  /* 📸 Check my build: one photo of one build step, screened like every
+   * picture in the Studio, looked at once and never stored or logged. Only
+   * the words of the verdict are kept, on the step. */
+  app.post(
+    `${base}/child/robots/:aid/check`,
+    requireChild,
+    wrap(async (req, res) => {
+      const { child, klass } = req as CReq;
+      if (!allow(`robotphoto:${child.id}`, 4)) return void res.status(429).json({ error: "One picture at a time! Wait a moment and try again." });
+      const own = await ownRobot(req, res);
+      if (!own) return;
+      const stepId = String(req.body?.stepId ?? "");
+      if (!/^b\d{1,2}$/.test(stepId) || !missionStepIds(own.mission).includes(stepId)) return void res.status(400).json({ error: "Pictures are for build steps." });
+      const photo = String(req.body?.photo ?? "");
+      const m = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(photo);
+      if (!m || photo.length > 6_000_000) return void res.status(400).json({ error: "That picture didn't work. Try taking it again." });
+      const prev = await store.getRobotStep(own.a.id, stepId);
+      if ((prev?.photo_checks ?? 0) >= aikConfig.robotPhotoChecksPerStep) {
+        return void res.status(429).json({ error: "That's a lot of pictures for one step! Ask your facilitator to take a look." });
+      }
+      if (isContentSafetyConfigured()) {
+        const flags = await contentSafetyImage(m[2]).catch(() => [{ layer: "system" as const, category: "content_safety_unavailable" }]);
+        if (flags.length) {
+          await store.audit(klass.id, "child", child.id, "photo_blocked", { artifactId: own.a.id, stepId });
+          return void res.json({ verdict: { looksRight: null, message: "That picture can't be used. Take one of just your robot." } });
+        }
+      } else if (aikConfig.contentSafety.required) {
+        return void res.status(503).json({ error: "Picture checking isn't available right now. Check it with your eyes!" });
+      }
+      const step = await robotCoachStep({ child_id: child.id, class_id: klass.id }, { robotId: own.a.id, stepId });
+      if (!step) return void res.status(404).json({ error: "That step isn't here." });
+      const verdict = await checkBuildPhoto(step, photo);
+      const next = { done: prev?.done ?? false, hints: prev?.hints ?? 0, revealed: prev?.revealed ?? false, stuck: prev?.stuck ?? false, photo_checks: (prev?.photo_checks ?? 0) + 1, last_check: verdict.message.slice(0, 200) };
+      await store.saveRobotStep(own.a.id, child.id, stepId, next);
+      await store.audit(klass.id, "child", child.id, "robot_photo_check", { artifactId: own.a.id, stepId, looksRight: verdict.looksRight });
+      res.json({ verdict });
     }),
   );
 

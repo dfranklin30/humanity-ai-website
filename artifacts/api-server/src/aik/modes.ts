@@ -513,7 +513,7 @@ The child is starting a report or project and needs background. Give them a FIRS
 export type ValidatedInput =
   | { ok: true; kind: "create"; values: Record<string, string>; text: string }
   | { ok: true; kind: "change"; change: string; text: string }
-  | { ok: true; kind: "chat"; message: string; text: string; tool?: DeskTool; subject?: DeskSubject }
+  | { ok: true; kind: "chat"; message: string; text: string; tool?: DeskTool; subject?: DeskSubject; coach?: RobotCoachRef }
   | { ok: false; error: string };
 
 function clean(s: unknown, max: number): string {
@@ -532,7 +532,11 @@ export function validateInput(mode: ModeDef, kind: string, raw: any, opts?: { st
     if (message.length < 2) return { ok: false, error: "Type a question or an idea for the helper." };
     const tool = DESK_TOOLS.includes(raw?.tool) ? (raw.tool as DeskTool) : undefined;
     const subject = DESK_SUBJECTS.includes(raw?.subject) ? (raw.subject as DeskSubject) : undefined;
-    return { ok: true, kind: "chat", message, text: message, tool, subject };
+    // Robotics Lab "I'm stuck": which robot and which mission step the child is on (ownership is checked in the pipeline).
+    const robotId = Number(raw?.coachRobot);
+    const stepId = String(raw?.coachStep ?? "");
+    const coach = mode.id === "robot" && Number.isInteger(robotId) && robotId > 0 && /^[bct]\d{1,2}$/.test(stepId) ? { robotId, stepId } : undefined;
+    return { ok: true, kind: "chat", message, text: message, tool, subject, coach };
   }
   if (mode.interaction === "chat") return { ok: false, error: "This module is chat only." };
   if (kind === "change") {
@@ -617,6 +621,43 @@ OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
 - note: one short sentence for the child: which hub button starts the program, or why you swapped a sensor.
 - Word Blocks read like: "when program starts", "set movement motors to A+B", "start moving forward", "move forward for 10 cm", "wait until C is closer than 10 cm", "stop moving", "A run clockwise for 1 rotations", "turn on [heart] for 2 seconds", "play beep 72 for 0.2 seconds", "forever", "if C is closer than 10 cm then", "wait 1 seconds".
 ${MISSION_RULES("Word Blocks", "Events yellow, Motors blue, Movement pink, Light purple, Sound magenta, Control orange, Sensors light blue, Operators green, Variables orange")}`;
+}
+
+/** Robotics Lab "I'm stuck": the robot and the mission step a chat turn is about. */
+export type RobotCoachRef = { robotId: number; stepId: string };
+
+export type RobotCoachStep = {
+  robot: { name: string; job: string; kit: RobotKit; parts: string[] };
+  phase: "build" | "code" | "test";
+  n: number;
+  of: number;
+  text: string;
+  check?: string;
+  expect?: string;
+  hintsOpened: string[];
+  blocks: string[];
+};
+
+/**
+ * What the helper knows when a child presses "I'm stuck" on a mission step.
+ * The child does the step; the helper asks and nudges. It may name a block only
+ * once the child has opened hint 2 (the ladder in the Studio already would),
+ * and it never writes out the program.
+ */
+export function robotCoachPrompt(c: RobotCoachStep): string {
+  const phase = { build: "a BUILD step", code: "a CODE step", test: "a TEST step" }[c.phase];
+  const mayName = c.hintsOpened.length >= 2;
+  return `YOU ARE COACHING ONE STEP OF THIS CHILD'S LEGO SPIKE BUILD MISSION.
+Robot: ${c.robot.name}${c.robot.job ? ` — ${c.robot.job}` : ""}. Kit: LEGO ${ROBOT_KIT_NAME[c.robot.kit]}. Parts: ${c.robot.parts.join("; ")}.
+They are on ${phase} (step ${c.n} of ${c.of}): "${c.text}"${c.check ? `\nThe check question for this step: "${c.check}"` : ""}${c.expect ? `\nIf it works: "${c.expect}"` : ""}
+${c.phase === "code" ? `Hints they have opened so far: ${c.hintsOpened.length ? c.hintsOpened.map((h, i) => `(${i + 1}) ${h}`).join(" ") : "none"}.
+For you only, not to be copied out: the block(s) for this step are ${c.blocks.map((b) => `"${b.trim()}"`).join(", ")}.` : ""}
+HOW TO HELP:
+- Help them do it themselves. One small question or one small nudge per reply, under 60 words.
+- Build steps: ask what they see, then suggest one thing to check (the port letter on the hub, the cable pushed all the way in, which way the motor faces).
+- Code steps: ${mayName ? "you may name the block by its words, but let them find and drag it themselves" : "do NOT say the block's words yet. Point them to the palette by its colour, or tell them to tap the 💡 hint button"}. Never write out more than this step's block, never the whole program.
+- Test steps: ask exactly what happened, then suggest the ONE most likely thing to check first (wrong port letter, motor direction, sensor facing the wrong way, a block outside the forever loop, the program not started).
+- If they have tried a few times and are still stuck, suggest asking their facilitator. Never call it easy.`;
 }
 
 export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean; robot?: { kit: RobotKit } }): string {
@@ -765,7 +806,8 @@ OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
 }
 
 /** Persona for the "Ask the helper" chat inside form modules. */
-export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subject?: DeskSubject }): string {
+export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subject?: DeskSubject }, coach?: string): string {
+  if (mode.id === "robot" && coach) return chatSystemPrompt(mode, desk) + "\n\n" + coach;
   if (mode.id === "homework") {
     const base = systemPrompt(mode, { soundEnabled: false });
     const tool = desk?.tool ?? "hint";
@@ -780,7 +822,7 @@ export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subjec
     game: "how simple browser games work (score, lives, movement, collisions, power-ups), and how to describe a change clearly so the game helper makes exactly that change",
     story: "story ideas: characters, settings, problems, funny or surprising endings, and how to describe a picture with three details",
     quest: "exploring the child's chosen topic with curiosity, always reminding them to check facts in a book or kid-safe site, and suggesting what to make next",
-    robot: "how sensors, motors, loops and if-statements work in a kid robotics kit, and how to fix a robot that isn't behaving",
+    robot: "how LEGO SPIKE motors, sensors, hub ports and Word Blocks work, and how to fix a robot that isn't behaving",
     video: "planning a tiny movie: shots, action, setting and look",
   };
   return `You are the friendly ${mode.name} helper inside a supervised after-school club for children aged 8–11.${COMMON_RULES}
