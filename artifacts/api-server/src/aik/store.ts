@@ -64,6 +64,9 @@ export function isAdminRole(f: Facilitator): boolean {
 
 export type ClassKind = "class" | "workspace";
 
+export type RobotKit = "spike_prime" | "spike_essential";
+export const ROBOT_KITS: RobotKit[] = ["spike_prime", "spike_essential"];
+
 export type ProjectKind = "org" | "program" | "class";
 
 export type ProjectRow = {
@@ -101,6 +104,8 @@ export type ClassRow = {
   hub_all_classes: boolean;
   /** Microphone buttons in the Studio (browser speech-to-text; nothing is recorded). */
   mic_enabled: boolean;
+  /** The LEGO SPIKE set this class builds with in Robotics Lab. */
+  robot_kit: RobotKit;
   session_started_at: string;
   created_at: string;
 };
@@ -380,6 +385,8 @@ export function ensureTables(): Promise<void> {
         ALTER TABLE aik_classes ADD COLUMN IF NOT EXISTS advanced_enabled boolean NOT NULL DEFAULT false`);
       await db.execute(sql`
         ALTER TABLE aik_classes ADD COLUMN IF NOT EXISTS hub_all_classes boolean NOT NULL DEFAULT false`);
+      await db.execute(sql`
+        ALTER TABLE aik_classes ADD COLUMN IF NOT EXISTS robot_kit text NOT NULL DEFAULT 'spike_prime'`);
       /* The Screen Time Lounge: videos a facilitator picked for a class.
        * A null class_id is a video for every class of that facilitator. */
       await db.execute(sql`
@@ -402,6 +409,22 @@ export function ensureTables(): Promise<void> {
           added_by integer REFERENCES aik_facilitators(id) ON DELETE SET NULL,
           created_at timestamptz NOT NULL DEFAULT now(),
           PRIMARY KEY (class_id, facilitator_id)
+        )`);
+      /* Robotics Lab build missions: one row per step a child has touched.
+       * Words only (never a photo); the mission itself lives in the robot artifact. */
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS aik_robot_progress (
+          artifact_id integer NOT NULL REFERENCES aik_artifacts(id) ON DELETE CASCADE,
+          child_id integer REFERENCES aik_children(id) ON DELETE CASCADE,
+          step_id text NOT NULL,
+          done boolean NOT NULL DEFAULT false,
+          hints integer NOT NULL DEFAULT 0,
+          revealed boolean NOT NULL DEFAULT false,
+          stuck boolean NOT NULL DEFAULT false,
+          photo_checks integer NOT NULL DEFAULT 0,
+          last_check text NOT NULL DEFAULT '',
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          PRIMARY KEY (artifact_id, step_id)
         )`);
     })().catch((err) => {
       ready = null;
@@ -608,6 +631,79 @@ export async function listClassFacilitators(klass: ClassRow): Promise<ClassFacil
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * Robotics Lab build missions: per-step progress
+ * ------------------------------------------------------------------ */
+
+export type RobotStepRow = {
+  artifact_id: number;
+  child_id: number | null;
+  step_id: string;
+  done: boolean;
+  hints: number;
+  revealed: boolean;
+  stuck: boolean;
+  photo_checks: number;
+  last_check: string;
+  updated_at: string;
+};
+
+export async function listRobotProgress(artifactId: number): Promise<RobotStepRow[]> {
+  await ensureTables();
+  return rows<RobotStepRow>(await db.execute(sql`SELECT * FROM aik_robot_progress WHERE artifact_id = ${artifactId}`));
+}
+
+export async function getRobotStep(artifactId: number, stepId: string): Promise<RobotStepRow | null> {
+  await ensureTables();
+  return one<RobotStepRow>(await db.execute(sql`SELECT * FROM aik_robot_progress WHERE artifact_id = ${artifactId} AND step_id = ${stepId} LIMIT 1`));
+}
+
+export async function saveRobotStep(
+  artifactId: number,
+  childId: number | null,
+  stepId: string,
+  s: Pick<RobotStepRow, "done" | "hints" | "revealed" | "stuck" | "photo_checks" | "last_check">,
+): Promise<RobotStepRow | null> {
+  await ensureTables();
+  return one<RobotStepRow>(
+    await db.execute(sql`
+      INSERT INTO aik_robot_progress (artifact_id, child_id, step_id, done, hints, revealed, stuck, photo_checks, last_check, updated_at)
+      VALUES (${artifactId}, ${childId}, ${stepId}, ${s.done}, ${s.hints}, ${s.revealed}, ${s.stuck}, ${s.photo_checks}, ${s.last_check}, now())
+      ON CONFLICT (artifact_id, step_id) DO UPDATE SET
+        done = EXCLUDED.done, hints = EXCLUDED.hints, revealed = EXCLUDED.revealed, stuck = EXCLUDED.stuck,
+        photo_checks = EXCLUDED.photo_checks, last_check = EXCLUDED.last_check, updated_at = now()
+      RETURNING *`),
+  );
+}
+
+export type RobotProgressSummary = {
+  artifact_id: number;
+  child_id: number;
+  title: string;
+  done: number;
+  hints: number;
+  stuck: boolean;
+  updated_at: string;
+};
+
+/** Each child's most recently worked-on robot in a class, with its tallies. */
+export async function classRobotProgress(classId: number): Promise<RobotProgressSummary[]> {
+  await ensureTables();
+  return rows<RobotProgressSummary>(
+    await db.execute(sql`
+      SELECT DISTINCT ON (a.child_id) p.artifact_id, a.child_id, a.title,
+             p.done::int AS done, p.hints::int AS hints, p.stuck, p.updated_at
+        FROM (
+          SELECT artifact_id, count(*) FILTER (WHERE done) AS done, coalesce(sum(hints), 0) AS hints,
+                 bool_or(stuck AND NOT done) AS stuck, max(updated_at) AS updated_at
+            FROM aik_robot_progress GROUP BY artifact_id
+        ) p
+        JOIN aik_artifacts a ON a.id = p.artifact_id
+       WHERE a.class_id = ${classId} AND a.child_id IS NOT NULL
+       ORDER BY a.child_id, p.updated_at DESC`),
+  );
+}
+
 export async function addClassFacilitator(classId: number, facilitatorId: number, addedBy: number): Promise<void> {
   await ensureTables();
   await db.execute(sql`
@@ -634,7 +730,7 @@ export async function getClassByCode(code: string): Promise<ClassRow | null> {
 
 export async function updateClass(
   id: number,
-  patch: Partial<Pick<ClassRow, "name" | "modes" | "ticket_limit" | "chat_turn_limit" | "paused" | "locked" | "sound_enabled" | "advanced_enabled" | "hub_all_classes" | "mic_enabled">>,
+  patch: Partial<Pick<ClassRow, "name" | "modes" | "ticket_limit" | "chat_turn_limit" | "paused" | "locked" | "sound_enabled" | "advanced_enabled" | "hub_all_classes" | "mic_enabled" | "robot_kit">>,
 ): Promise<ClassRow | null> {
   await ensureTables();
   const current = await getClass(id);
@@ -652,7 +748,8 @@ export async function updateClass(
         sound_enabled = ${next.sound_enabled},
         advanced_enabled = ${next.advanced_enabled},
         hub_all_classes = ${next.hub_all_classes},
-        mic_enabled = ${next.mic_enabled}
+        mic_enabled = ${next.mic_enabled},
+        robot_kit = ${next.robot_kit}
       WHERE id = ${id}
       RETURNING *`),
   );

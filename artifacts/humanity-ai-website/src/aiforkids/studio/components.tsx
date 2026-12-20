@@ -5,8 +5,9 @@ import { WovenText, LanguageExtras } from "./LanguagePassport";
 import { RobotStage } from "./RobotStage";
 import { ChoiceField, MicButton, pickOne } from "./ChoiceField";
 import { Avatar } from "./Avatar";
-import { getArtifact, mediaSrc, downloadUrl, bookPdfUrl, type Artifact, type ArtifactMeta, type Book, type Movie, type FieldDef, type ModeDef, type StudioRequest, type FileLink, type Hero, exportUrl, wordsUrl } from "./api";
+import { getArtifact, mediaSrc, downloadUrl, bookPdfUrl, type Artifact, type ArtifactMeta, type Book, type Movie, type FieldDef, type ModeDef, type StudioRequest, type FileLink, type Hero, type RobotPlan, type RobotKit, ROBOT_KIT_LABEL, exportUrl, wordsUrl } from "./api";
 import { SiteView, AdventureView } from "./AdvancedViews";
+import { RobotMissionView } from "./RobotMission";
 import { withGameControls } from "./gameControls";
 
 /* ------------------------------------------------------------------ *
@@ -177,12 +178,12 @@ export function SpikeAppLink({ label = "Open the LEGO SPIKE app" }: { label?: st
   );
 }
 
-/** Robotics Lab, before a robot exists: how SPIKE fits in, and the way into the app. */
-export function SpikeLaunchCard() {
+/** Robotics Lab, before and while a robot is built: how the SPIKE mission works, and the way into the app. */
+export function SpikeLaunchCard({ kit }: { kit?: RobotKit }) {
   return (
     <div className="rounded-3xl bg-amber-50 p-4 ring-2 ring-amber-200" data-testid="spike-launch-card">
-      <p className="text-sm font-black uppercase tracking-wide text-amber-700">🧱 Building with LEGO SPIKE?</p>
-      <p className="mt-1 text-sm text-slate-700">Every robot plan comes with a SPIKE version: the parts and the Word Blocks to drag in, in order. Open the SPIKE app in a new tab, start a Word Blocks project, and connect your hub.</p>
+      <p className="text-sm font-black uppercase tracking-wide text-amber-700">🧱 Your class builds with LEGO {kit ? ROBOT_KIT_LABEL[kit] : "SPIKE"}</p>
+      <p className="mt-1 text-sm text-slate-700">Describe your robot and you get a build mission: build it step by step, then code it yourself in the SPIKE app with hints when you need them, then test it. Open the SPIKE app, start a Word Blocks project, and connect your hub.</p>
       <div className="mt-3">
         <SpikeAppLink />
       </div>
@@ -191,7 +192,7 @@ export function SpikeLaunchCard() {
 }
 
 /** Word Blocks are Scratch blocks: colour each line by the palette it comes from in the SPIKE app. */
-function spikeBlockColor(line: string): string {
+export function spikeBlockColor(line: string): string {
   const t = line.trim().toLowerCase();
   if (/^when\b/.test(t)) return "bg-amber-300 text-amber-950";
   if (/^(forever|repeat|if|else|wait|stop other|stop and exit)\b/.test(t)) return "bg-orange-400 text-orange-950";
@@ -337,11 +338,21 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
   }
 
   if (artifact.kind === "robot") {
-    let r: { name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string; spike?: SpikePlan } = {};
+    let r: RobotPlan = {};
     try {
       r = JSON.parse(artifact.content);
     } catch {
       /* ignore */
+    }
+    // A build mission (robots made since Dec 2026): the step player, a classmate's overview or the answer key.
+    if (r.mission) {
+      return (
+        <div className="space-y-3">
+          {!compact && <RobotStage artifactId={artifact.id} name={r.name || artifact.title} compact />}
+          {/* /artifacts/:id sends the row as stored (child_id); lists send childId. */}
+          <RobotMissionView artifactId={artifact.id} childId={artifact.childId ?? (artifact as unknown as { child_id?: number | null }).child_id ?? null} plan={r} />
+        </div>
+      );
     }
     return (
       <div className="space-y-3">
@@ -362,7 +373,7 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
           <p className="text-xs font-bold uppercase tracking-wide text-violet-300">micro:bit starter code (paste into MakeCode → JavaScript)</p>
           <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs leading-relaxed">{r.code}</pre>
         </div>
-        {r.spike?.blocks?.length ? <SpikeBlocks spike={r.spike} /> : null}
+        {r.spike?.blocks?.length ? <SpikeBlocks spike={r.spike as SpikePlan} /> : null}
       </div>
     );
   }
@@ -794,6 +805,7 @@ export function ModeForm({
   submitLabel = "Make it!",
   initialValues,
   mic = true,
+  narrowChoices,
 }: {
   mode: ModeDef;
   maxChars: number;
@@ -804,6 +816,8 @@ export function ModeForm({
   initialValues?: Record<string, string>;
   /** False hides the microphone buttons (class setting). */
   mic?: boolean;
+  /** Narrow a fixed-choice field from what is already picked (Robotics Lab: what the chosen kit can sense). */
+  narrowChoices?: (key: string, values: Record<string, string>) => string[] | undefined;
 }) {
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...(initialValues ?? {}) }));
   const missing = useMemo(() => mode.createFields.filter((f) => f.required && !(values[f.key] ?? "").trim()), [mode, values]);
@@ -864,9 +878,11 @@ export function ModeForm({
           <span className="text-sm text-slate-600">Tap an idea under each box, type your own, or let the dice fill the whole order. You can change anything after.</span>
         </div>
       )}
-      {mode.createFields.map((f) => (
-        <Field key={f.key} def={f} value={values[f.key] ?? ""} maxChars={f.maxChars ?? maxChars} mic={mic} busy={busy} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} />
-      ))}
+      {mode.createFields.map((f) => {
+        const narrowed = f.choices ? narrowChoices?.(f.key, values) : undefined;
+        const def = narrowed ? { ...f, choices: narrowed } : f;
+        return <Field key={f.key} def={def} value={values[f.key] ?? ""} maxChars={f.maxChars ?? maxChars} mic={mic} busy={busy} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} />;
+      })}
       <div className="flex items-center gap-3">
         <BigButton type="submit" disabled={Boolean(missing.length) || busy}>
           {busy ? "Working…" : `${mode.emoji} ${submitLabel}`}

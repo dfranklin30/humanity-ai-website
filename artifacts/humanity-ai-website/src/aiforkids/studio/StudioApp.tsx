@@ -42,7 +42,13 @@ import { RoomIcon, ROOM_THEME, roomIdFor } from "./icons";
 import { Hub, type HubShelf } from "./Hub";
 import { GuardrailDoors } from "./Doors";
 import { HeroGuide } from "./HeroGuide";
-import { DESK_TOOLS, DESK_SUBJECTS, type DeskTool, type DeskSubject } from "./api";
+import { DESK_TOOLS, DESK_SUBJECTS, ROBOT_SENSES, type DeskTool, type DeskSubject, type RobotKit } from "./api";
+import { RobotViewContext } from "./RobotMission";
+
+/** Robotics Lab: "It senses" offers only what the class's LEGO SPIKE set can sense. */
+function robotSenses(kit: RobotKit) {
+  return (key: string) => (key === "senses" ? ROBOT_SENSES[kit] : undefined);
+}
 
 type Stage = { step: "code" } | { step: "pick"; code: string; className: string; children: { id: number; nickname: string; avatar: string }[] } | { step: "in" };
 
@@ -305,6 +311,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
   const modes = useMemo(() => config.modes.filter((m) => me?.class.modes.includes(m.id)), [config, me]);
   const mode: ModeDef | undefined = modes.find((m) => m.id === modeId);
   const ticketsLeft = me ? Math.max(0, me.class.ticketLimit - me.ticketsUsed) : 0;
+  const robotKit: RobotKit = me?.class.robotKit ?? "spike_prime";
   const chatsLeft = me ? Math.max(0, me.class.chatTurnLimit - me.chatTurnsUsed) : 0;
 
   // If the facilitator locks the current module mid-session, go back to the hall.
@@ -619,7 +626,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                             {prefill.changes.length > 0 && <span className="block text-xs font-semibold text-violet-700">{prefill.changes.join(" ")}</span>}
                           </div>
                         )}
-                        <ModeForm key={start ? `remix-${start.remixFrom}` : prefill ? `reword-${prefill.n}` : "blank"} mode={mode} maxChars={config.maxFieldChars} busy={busy} initialValues={start?.values ?? prefill?.values} mic={me.class.micEnabled !== false} onSubmit={(values) => submit("create", values)} submitLabel={start ? "Remix it! 🔁" : undefined} />
+                        <ModeForm key={start ? `remix-${start.remixFrom}` : prefill ? `reword-${prefill.n}` : "blank"} mode={mode} narrowChoices={mode.id === "robot" ? robotSenses(robotKit) : undefined} maxChars={config.maxFieldChars} busy={busy} initialValues={start?.values ?? prefill?.values} mic={me.class.micEnabled !== false} onSubmit={(values) => submit("create", values)} submitLabel={start ? "Remix it! 🔁" : undefined} />
                       </div>
                     )}
                   </div>
@@ -628,7 +635,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                 {showChat && mode.interaction === "both" && (
                   <ChatPanel mode={mode} messages={chat.messages} onSend={sendChat} busy={chat.busy} turnsLeft={chatsLeft} maxChars={config.maxChatChars} avatar={me.child.avatar} mic={me.class.micEnabled !== false} />
                 )}
-                {mode.id === "robot" && <SpikeLaunchCard />}
+                {mode.id === "robot" && <SpikeLaunchCard kit={robotKit} />}
                 {!showChat && (
                   <Card tone="tint" className="text-sm text-slate-700">
                     <p className="font-bold text-violet-800">Director's tips</p>
@@ -699,7 +706,9 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                         )}
                       </div>
                     </div>
-                    <ArtifactLoader id={project.id} />
+                    <RobotViewContext.Provider value={{ audience: "kid", interactive: true, onStuck: () => setShowChat(true) }}>
+                      <ArtifactLoader id={project.id} />
+                    </RobotViewContext.Provider>
                     {project.published && (
                       <p className="mt-2 text-xs font-semibold text-slate-500">
                         {project.kind === "game" ? "🕹️ It's on the Arcade shelf in the Hub." : "🖼️ It's on the Gallery shelf in the Hub."}

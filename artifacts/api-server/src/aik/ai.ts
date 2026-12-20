@@ -939,6 +939,59 @@ function realRobotMock(): string {
       });
 }
 
+/** A canned LEGO SPIKE build mission for the mock (Prime or Essential, from the prompt it was given). */
+function mockRobotMission(system: string): string {
+  if (/SPIKE ESSENTIAL/.test(system)) {
+    return JSON.stringify({
+      name: "Spin Spotter",
+      job: "Spins its arm until it sees something red.",
+      parts: ["Small Hub", "small motor on port A", "color sensor on port B", "a LEGO arm on the motor"],
+      safetyNote: "Batteries only. Keep fingers away from the spinning arm.",
+      note: "Press the play button in the SPIKE app to start.",
+      mission: {
+        build: [
+          { do: "Snap the small motor onto the side of the hub.", why: "The motor turns the arm.", check: "Is the motor stuck on tight?" },
+          { do: "Push the LEGO arm onto the motor.", why: "Now you can see it spin.", check: "Does the arm turn when you push it?" },
+          { do: "Plug the motor into port A and the color sensor into port B.", why: "The hub finds each part by its port letter.", check: "Are the cables in A and B?" },
+        ],
+        code: [
+          { goal: "Start your program when you press play.", hints: ["Look in the yellow Events blocks.", "Find 'when program starts'.", "Drag out 'when program starts'."], blocks: ["when program starts"] },
+          { goal: "Start the arm spinning.", hints: ["Look in the blue Motors blocks.", "Find 'start motor'.", "Add 'A start motor clockwise'."], blocks: ["A start motor clockwise"] },
+          { goal: "Wait until the sensor sees red.", hints: ["Look in the orange Control blocks.", "Find 'wait until'.", "Add 'wait until B is color red'."], blocks: ["wait until B is color red"] },
+          { goal: "Stop the arm.", hints: ["Back to the blue Motors blocks.", "Find 'stop motor'.", "Add 'A stop motor'."], blocks: ["A stop motor"] },
+        ],
+        test: [{ do: "Press play, then hold a red brick in front of the sensor.", expect: "The arm stops." }],
+      },
+    });
+  }
+  return JSON.stringify({
+    name: "Snack Scout",
+    job: "Drives forward and stops before it bumps into things.",
+    parts: ["Large Hub", "2 medium motors on ports A and B", "distance sensor on port C", "2 wheels"],
+    safetyNote: "Batteries only. Keep fingers away from the wheels while it drives.",
+    note: "Press the hub's center button to start.",
+    mission: {
+      build: [
+        { do: "Snap the two white motors onto each side of the hub.", why: "The motors turn the wheels.", check: "Is one motor on each side?" },
+        { do: "Push a wheel onto each motor.", why: "Wheels make it roll.", check: "Do both wheels spin freely?" },
+        { do: "Plug the left motor into port A and the right motor into port B.", why: "The hub finds motors by their port letter.", check: "Are the cables in A and B?" },
+        { do: "Plug the distance sensor into port C, facing forward.", why: "This is how it sees.", check: "Are the two eyes facing forward?" },
+      ],
+      code: [
+        { goal: "Start your program when you press play.", hints: ["Look in the yellow Events blocks.", "Find the 'when program starts' block.", "Drag out 'when program starts'."], blocks: ["when program starts"] },
+        { goal: "Tell the hub which motors drive the wheels.", hints: ["Look in the pink Movement blocks.", "Find 'set movement motors to'.", "Use 'set movement motors to A+B'."], blocks: ["set movement motors to A+B"] },
+        { goal: "Drive forward.", hints: ["Stay in the pink Movement blocks.", "Find 'start moving'.", "Add 'start moving forward'."], blocks: ["start moving forward"] },
+        { goal: "Wait until something is close.", hints: ["Look in the orange Control blocks.", "Find 'wait until'.", "Add 'wait until C is closer than 10 cm'."], blocks: ["wait until C is closer than 10 cm"] },
+        { goal: "Stop and beep.", hints: ["Pink Movement, then magenta Sound.", "Find 'stop moving' and 'play beep'.", "Add 'stop moving', then 'play beep 72 for 0.2 seconds'."], blocks: ["stop moving", "play beep 72 for 0.2 seconds"] },
+      ],
+      test: [
+        { do: "Put your hand in front and press play.", expect: "It drives, stops and beeps." },
+        { do: "Try it on the floor, far from the stairs.", expect: "It stops before it bumps." },
+      ],
+    },
+  });
+}
+
 function mockText(opts: TextCallOptions): string {
   switch (opts.mockKind) {
     // The kid-safe rewrite (autofix.ts): [[unsafe]] comes out and any word the
@@ -1006,6 +1059,7 @@ function mockText(opts: TextCallOptions): string {
     // The studio pipeline's own steps, so the mock exercises plan → build →
     // verify → critique → polish rather than skipping straight past them.
     case "robot":
+      if (/MISSION RULES/.test(opts.system ?? "")) return mockRobotMission(opts.system ?? "");
       if (process.env.AIK_MOCK_BROKEN_ROBOT === "true" && mockBrokenRobotsServed === 0) {
         mockBrokenRobotsServed++;
         return JSON.stringify({

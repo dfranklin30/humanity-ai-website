@@ -11,7 +11,7 @@ import { logger } from "../lib/logger";
 import { aikConfig, isMusicConfigured } from "./config";
 import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
-import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, type ModeDef, type DeskTool, type DeskSubject } from "./modes";
+import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, type ModeDef, type DeskTool, type DeskSubject } from "./modes";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
 import { sendCareAlert } from "./mail";
 import { forgeGame, refineJson, type ForgeStep } from "./forge";
@@ -34,7 +34,11 @@ export type FeedEvent =
   | { type: "request"; request: PublicRequest }
   | { type: "class"; klass: PublicClass }
   | { type: "approval"; artifact: Omit<ArtifactRow, "content"> }
+  | { type: "coach"; robot: RobotSummary }
   | { type: "ping" };
+
+/** One child's place in a Robotics Lab build mission, for the facilitator's roster. */
+export type RobotSummary = { childId: number; artifactId: number; title: string; done: number; total: number; hints: number; stuck: boolean; updatedAt: string };
 
 const bus = new EventEmitter();
 bus.setMaxListeners(500);
@@ -108,6 +112,7 @@ export type PublicClass = {
   micEnabled: boolean;
   advancedEnabled: boolean;
   hubAllClasses: boolean;
+  robotKit: store.RobotKit;
   sessionStartedAt: string;
   createdAt: string;
 };
@@ -126,6 +131,7 @@ export function toPublicClass(c: ClassRow): PublicClass {
     micEnabled: c.mic_enabled,
     advancedEnabled: c.advanced_enabled,
     hubAllClasses: c.hub_all_classes,
+    robotKit: c.robot_kit,
     sessionStartedAt: c.session_started_at,
     createdAt: c.created_at,
   };
@@ -228,6 +234,30 @@ async function holdOrBlock(req: RequestRow, message: string, flags: Flag[]): Pro
 }
 
 /**
+ * The child's words as the input screen sees them.
+ *
+ * - A fixed-choice field (a style, a language, what a robot senses) holds one
+ *   of OUR values: validateInput only accepts the mode's own choices, so
+ *   screening them only ever finds our own wording.
+ * - In Robotics Lab, LEGO is the kit the class builds with, not a franchise
+ *   to keep out of a story ("LEGO" is on the brand list, so every SPIKE order
+ *   and every "how do I plug in the LEGO motor?" was being rewritten or
+ *   blocked). Every other term, and Content Safety, still apply to everything
+ *   the child typed.
+ */
+export function screeningText(mode: Pick<ModeDef, "id" | "createFields">, input: ReturnType<typeof validateInput> & { ok: true }): string {
+  let text = input.text;
+  if (input.kind === "create") {
+    text = mode.createFields
+      .filter((f) => !f.choices && input.values[f.key])
+      .map((f) => `${f.label}: ${input.values[f.key]}`)
+      .join("\n");
+  }
+  if (mode.id === "robot") text = text.replace(/\blego\b/gi, "bricks");
+  return text;
+}
+
+/**
  * Repair an order the screen stopped: private details out, then a kid-safe
  * rewrite that keeps the idea, each followed by a fresh screen. Null when the
  * repairs run out or the rewrite is unusable (the order is then held).
@@ -261,7 +291,7 @@ async function repairOrder(
     }
     const next = validateInput(mode, input.kind, values, { staff });
     if (!next.ok) return null;
-    const again = await screenInput(next.text);
+    const again = await screenInput(screeningText(mode, next));
     if (again.ok) return { input: next, fixes, flags: [...added, ...again.flags] };
     if (!fixable(again.flags)) return null;
     flagsNow = again.flags;
@@ -274,7 +304,7 @@ async function repairOrder(
   added.push(autofixFlag("safe_take", safe.changes.join("; ")));
   const next = validateInput(mode, input.kind, safe.values, { staff });
   if (!next.ok) return null;
-  const again = await screenInput(next.text);
+  const again = await screenInput(screeningText(mode, next));
   if (!again.ok) return null;
   return { input: next, fixes, flags: [...added, ...again.flags] };
 }
@@ -342,7 +372,7 @@ export async function runRequest(requestId: number): Promise<void> {
     // details come out, unsafe words are rewritten kid-safe, and the result
     // is screened again (autofix.ts). Only a prompt attack, a child who is
     // hurting, or a screening outage still stops here.
-    const screen = await screenInput(input.text);
+    const screen = await screenInput(screeningText(mode, input));
     flags.push(...screen.flags);
     if (!screen.ok) {
       const onlyJudgmentCall = screen.flags.length > 0 && screen.flags.every((f) => f.layer === "content_safety");
@@ -412,7 +442,10 @@ export async function runRequest(requestId: number): Promise<void> {
     }
 
     // 4. Model call (one retry with a tightened instruction on bad shape)
-    const sys = systemPrompt(mode, { soundEnabled: klass.sound_enabled });
+    // Robotics Lab: a new robot (or one already made as a mission) gets the LEGO SPIKE build-mission prompt for the class's kit.
+    const robot = mode.id === "robot" ? robotSetup(input, current, klass) : undefined;
+    if (robot && input.kind === "create") input.text += `\nKit: LEGO ${ROBOT_KIT_NAME[robot.kit]}`;
+    const sys = systemPrompt(mode, { soundEnabled: klass.sound_enabled, robot });
     const usr = userPrompt(mode, input, current ? projectStateForModel(current) : null);
 
     /* ---- Studio path: plan, build, run it, repair, critique, polish ----
@@ -862,13 +895,160 @@ export function cleanSpike(v: unknown): SpikePlan | null {
   return { kit, parts, blocks, note: stripLinks(String(o.note ?? "").trim().slice(0, 200)) };
 }
 
+/* ------------------------------------------------------------------ *
+ * Robotics Lab build missions (see robotMissionPrompt in modes.ts)
+ * ------------------------------------------------------------------ */
+
+export type MissionBuildStep = { id: string; do: string; why: string; check: string };
+export type MissionCodeStep = { id: string; goal: string; hints: [string, string, string]; blocks: string[] };
+export type MissionTestStep = { id: string; do: string; expect: string };
+export type Mission = { build: MissionBuildStep[]; code: MissionCodeStep[]; test: MissionTestStep[] };
+
+/**
+ * Which kit a robot request builds with: the class's LEGO SPIKE set for a new
+ * robot, the robot's own kit for a change. Undefined = a robot made before
+ * missions (the old one-shot micro:bit plan), which keeps its old prompt.
+ */
+export function robotSetup(
+  input: ReturnType<typeof validateInput> & { ok: true },
+  current: ArtifactRow | null,
+  klass: Pick<ClassRow, "robot_kit">,
+): { kit: store.RobotKit } | undefined {
+  const classKit: store.RobotKit = store.ROBOT_KITS.includes(klass.robot_kit) ? klass.robot_kit : "spike_prime";
+  if (input.kind === "create") return { kit: classKit };
+  if (!current) return undefined;
+  try {
+    const c = JSON.parse(current.content);
+    if (!c?.mission) return undefined;
+    return { kit: store.ROBOT_KITS.includes(c.kit) ? c.kit : classKit };
+  } catch {
+    return undefined;
+  }
+}
+
+const str = (v: unknown, max: number) => stripLinks(String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max));
+
+/** One block per line, keeping the indentation that shows what sits inside forever / repeat / if. */
+function cleanBlockLine(x: unknown): string {
+  const line = String(x ?? "").replace(/\t/g, "  ").replace(/\s+$/, "");
+  const indent = Math.min(8, line.length - line.trimStart().length);
+  return line.trim() ? " ".repeat(indent) + stripLinks(line.trim().slice(0, 100)) : "";
+}
+
+/** The model's mission, cut to size and given stable step ids (b1…, c1…, t1…). Null if it has no code steps. */
+export function cleanMission(v: unknown): Mission | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as { build?: unknown; code?: unknown; test?: unknown };
+  const arr = (a: unknown, n: number) => (Array.isArray(a) ? a.slice(0, n).filter((x) => x && typeof x === "object") : []) as Record<string, unknown>[];
+  const build = arr(o.build, 10)
+    .map((b) => ({ do: str(b.do, 220), why: str(b.why, 140), check: str(b.check, 140) }))
+    .filter((b) => b.do)
+    .map((b, i) => ({ id: `b${i + 1}`, ...b }));
+  const code = arr(o.code, 12)
+    .map((c) => {
+      const h = Array.isArray(c.hints) ? c.hints.map((x) => str(x, 200)).filter(Boolean) : [];
+      const blocks = (Array.isArray(c.blocks) ? c.blocks : String(c.blocks ?? "").split("\n")).slice(0, 8).map(cleanBlockLine).filter(Boolean);
+      const goal = str(c.goal, 200);
+      // Always three rungs on the ladder: fill a missing rung from the next one down, ending at the blocks themselves.
+      const exact = blocks.map((b) => b.trim()).join(", then ");
+      const hints: [string, string, string] = [h[0] || h[1] || goal, h[1] || h[0] || exact, h[2] || exact];
+      return { goal, hints, blocks };
+    })
+    .filter((c) => c.goal && c.blocks.length)
+    .map((c, i) => ({ id: `c${i + 1}`, ...c }));
+  const test = arr(o.test, 5)
+    .map((t) => ({ do: str(t.do, 200), expect: str(t.expect, 160) }))
+    .filter((t) => t.do)
+    .map((t, i) => ({ id: `t${i + 1}`, ...t }));
+  if (!code.length) return null;
+  return { build, code, test };
+}
+
+/** The mission inside a robot artifact, or null for robots made before missions. */
+export function missionOf(content: string): Mission | null {
+  try {
+    const c = JSON.parse(content);
+    return c?.mission && Array.isArray(c.mission.code) ? (c.mission as Mission) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type StepState = { done: boolean; hints: number; revealed: boolean; stuck: boolean; photo_checks: number; last_check: string };
+export type StepAction = "done" | "undo" | "hint" | "reveal" | "stuck";
+
+/**
+ * The rules of the help ladder, in one place: hints climb one rung at a time
+ * (code steps only, three rungs), "show me" opens only after the third hint,
+ * and finishing a step clears "stuck".
+ */
+export function applyStepAction(prev: StepState | null, stepId: string, action: StepAction): { ok: true; next: StepState } | { ok: false; error: string } {
+  const isCode = stepId.startsWith("c");
+  const next: StepState = { done: false, hints: 0, revealed: false, stuck: false, photo_checks: 0, last_check: "", ...(prev ?? {}) };
+  if (action === "done") Object.assign(next, { done: true, stuck: false });
+  if (action === "undo") next.done = false;
+  if (action === "stuck") next.stuck = true;
+  if (action === "hint") {
+    if (!isCode) return { ok: false, error: "Hints are for code steps." };
+    next.hints = Math.min(3, next.hints + 1);
+  }
+  if (action === "reveal") {
+    if (!isCode) return { ok: false, error: "Only code steps have blocks to show." };
+    if (next.hints < 3) return { ok: false, error: "Try the three hints first. You might get it!" };
+    next.revealed = true;
+  }
+  return { ok: true, next };
+}
+
+/** Every step id in the order the child meets them. */
+export function missionStepIds(m: Mission): string[] {
+  return [...m.build.map((s) => s.id), ...m.code.map((s) => s.id), ...m.test.map((s) => s.id)];
+}
+
+/** Everything a child will read in a mission, for output screening. */
+function missionText(m: Mission): string[] {
+  return [
+    ...m.build.flatMap((s) => [s.do, s.why, s.check]),
+    ...m.code.flatMap((s) => [s.goal, ...s.hints, ...s.blocks]),
+    ...m.test.flatMap((s) => [s.do, s.expect]),
+  ];
+}
+
+async function buildRobotMission(raw: string, setup: { kit: store.RobotKit }, fallbackTitle: string): Promise<BuildResult> {
+  const bad: BuildResult = { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+  const j = extractJson<{ name?: string; job?: string; parts?: string[]; safetyNote?: string; note?: string; mission?: unknown }>(raw);
+  const mission = cleanMission(j?.mission);
+  if (!j || !mission || !Array.isArray(j.parts)) return bad;
+  const parts = j.parts.slice(0, 8).map((x) => str(x, 80)).filter(Boolean);
+  const note = str(j.note, 200);
+  const safetyNote = str(j.safetyNote || "Batteries only. Ask a grown-up before using tools.", 240);
+  const out = await screenOutputText([j.name, j.job, ...parts, safetyNote, note, ...missionText(mission)].join("\n"));
+  if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
+  const title = str(j.name || fallbackTitle, 40);
+  const blocks = mission.code.flatMap((c) => c.blocks);
+  const content = JSON.stringify({
+    name: title,
+    job: str(j.job, 200),
+    platform: "spike",
+    kit: setup.kit,
+    parts,
+    // The older views read steps / spike; a mission fills them in so they keep working.
+    steps: mission.build.map((b) => b.do),
+    safetyNote,
+    note,
+    spike: { kit: ROBOT_KIT_NAME[setup.kit], parts, blocks, note },
+    mission,
+  });
+  return { ok: true, artifact: { kind: "robot", title, content, mime: "application/json", summary: str(j.job, 120), approved: true } };
+}
+
 /** Studios whose JSON output gets the critique-and-polish pass. */
 const REFINABLE = new Set(["quest", "robot", "music"]);
 
 /** Enough of the shape for the model to return the same object, corrected. */
 const SCHEMA_HINTS: Record<string, string> = {
   quest: '{"title": string, "items": [{"text": string, "checkMe": boolean, "sourceHint": string}], "nextIdea": string}',
-  robot: '{"name": string, "job": string, "parts": [string], "steps": [string], "code": string, "safetyNote": string, "spike": {"kit": string, "parts": [string], "blocks": [string], "note": string}}',
+  robot: '{"name": string, "job": string, "parts": [string], "safetyNote": string, "note": string, "mission": {"build": [{"do": string, "why": string, "check": string}], "code": [{"goal": string, "hints": [string, string, string], "blocks": [string]}], "test": [{"do": string, "expect": string}]}}',
   music: '{"title": string, "lyrics": string, "musicPrompt": string, "tip": string}',
 };
 
@@ -895,6 +1075,8 @@ const CRITIQUE_FOCUS: Record<string, string> = {
 function verifyRobotJson(json: string): string[] {
   try {
     const parsed = JSON.parse(json);
+    // A LEGO SPIKE mission has no micro:bit code to check; its blocks are checked as they are cleaned.
+    if (parsed?.mission || parsed?.platform === "spike") return [];
     const report = verifyMicrobitCode(String(parsed?.code ?? ""));
     const issues = report.ok ? [] : report.issues.map((i) => i.detail);
     // Built-in sensors are not parts. A plan that reads input.lightLevel() and
@@ -1202,6 +1384,8 @@ async function buildArtifact(
   }
 
   if (modeId === "robot") {
+    const setup = robotSetup(input, current, klass);
+    if (setup) return buildRobotMission(raw, setup, fallbackTitle);
     const j = extractJson<{ name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string; spike?: unknown }>(raw);
     if (!j || !Array.isArray(j.parts) || !Array.isArray(j.steps) || !j.code) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
     const code = String(j.code).slice(0, 4000);

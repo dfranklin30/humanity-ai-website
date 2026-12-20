@@ -76,7 +76,51 @@ function textFile(a: Pick<ArtifactRow, "kind" | "title" | "content" | "summary">
 }
 
 /** One file to keep for this piece. Never throws: a piece with nothing to attach exports its words. */
-export async function exportArtifact(a: ArtifactRow): Promise<ExportFile> {
+/** "kid": a robot mission prints goals and the first two hints only; "staff": the full answer key. */
+export type ExportAudience = "kid" | "staff";
+
+type SheetMission = {
+  build: { do: string; why?: string; check?: string }[];
+  code: { goal: string; hints: string[]; blocks: string[] }[];
+  test: { do: string; expect?: string }[];
+};
+
+/**
+ * A Robotics Lab build mission as a printable card. Kids get the build, each
+ * code goal with hints 1–2 (they place the blocks themselves) and the tests;
+ * facilitators and staff also get hint 3, each step's blocks and the whole
+ * program. Null for robots made before missions.
+ */
+function robotMissionSheet(a: ArtifactRow, audience: ExportAudience): Buffer | null {
+  const r = parse<{ name?: string; job?: string; parts?: string[]; safetyNote?: string; note?: string; spike?: { kit?: string }; mission?: SheetMission }>(a.content);
+  const m = r?.mission;
+  if (!r || !m || !Array.isArray(m.code)) return null;
+  const staff = audience === "staff";
+  const editor = `the LEGO SPIKE app (<a href="https://spike.legoeducation.com/">spike.legoeducation.com</a>), in a Word Blocks project`;
+  const pre = (lines: string[]) => `<pre>${esc(lines.join("\n"))}</pre>`;
+  const body =
+    `<p>${esc(r.job ?? "")}</p>` +
+    (r.safetyNote ? `<p class="note">🦺 ${esc(r.safetyNote)}</p>` : "") +
+    (r.note ? `<p class="note">${esc(r.note)}</p>` : "") +
+    `<h2>Parts${r.spike?.kit ? ` (LEGO ${esc(r.spike.kit)})` : ""}</h2><ul>${(r.parts ?? []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` +
+    `<h2>1. Build it</h2><ol>${(m.build ?? []).map((b) => `<li>${esc(b.do)}${b.check ? `<br><i>Check: ${esc(b.check)}</i>` : ""}</li>`).join("")}</ol>` +
+    `<h2>2. Code it</h2><p>Build the program yourself in ${editor}. Try each goal first; use a hint only if you need it.</p>` +
+    `<ol>${m.code
+      .map(
+        (c) =>
+          `<li><b>${esc(c.goal)}</b><br>Hint 1: ${esc(c.hints?.[0] ?? "")}<br>Hint 2: ${esc(c.hints?.[1] ?? "")}` +
+          (staff ? `<br>Hint 3: ${esc(c.hints?.[2] ?? "")}${pre(c.blocks ?? [])}` : "") +
+          `</li>`,
+      )
+      .join("")}</ol>` +
+    `<h2>3. Test it</h2><ol>${(m.test ?? []).map((t) => `<li>${esc(t.do)}${t.expect ? `<br><i>It should: ${esc(t.expect)}</i>` : ""}</li>`).join("")}</ol>` +
+    (staff
+      ? `<div class="break"></div><h1>${esc(r.name ?? a.title)} — answer key</h1><h2>The whole program</h2>${pre(m.code.flatMap((c) => c.blocks ?? []))}`
+      : "");
+  return sheet(r.name ?? a.title, body, staff ? "Robotics Lab · mission answer key" : "Robotics Lab · build mission");
+}
+
+export async function exportArtifact(a: ArtifactRow, audience: ExportAudience = "kid"): Promise<ExportFile> {
   const base = safeFileName(a.title);
   try {
     switch (a.kind) {
@@ -113,6 +157,8 @@ export async function exportArtifact(a: ArtifactRow): Promise<ExportFile> {
       }
 
       case "robot": {
+        const mission = robotMissionSheet(a, audience);
+        if (mission) return { name: `${base} - ${audience === "staff" ? "mission answer key" : "build mission"}.html`, mime: "text/html; charset=utf-8", bytes: mission };
         const r =
           parse<{ name?: string; job?: string; parts?: string[]; steps?: string[]; code?: string; safetyNote?: string; spike?: { kit?: string; parts?: string[]; blocks?: string[]; note?: string } }>(a.content) ?? {};
         const body =
@@ -238,12 +284,12 @@ export function zipStore(entries: { name: string; bytes: Buffer; mtime?: Date }[
 }
 
 /** Every piece as a file, inside folders, plus an index. Duplicate names get a number. */
-export async function exportBundle(artifacts: ArtifactRow[], folderOf: (a: ArtifactRow) => string = () => ""): Promise<Buffer> {
+export async function exportBundle(artifacts: ArtifactRow[], folderOf: (a: ArtifactRow) => string = () => "", audience: ExportAudience = "kid"): Promise<Buffer> {
   const seen = new Map<string, number>();
   const entries: { name: string; bytes: Buffer; mtime?: Date }[] = [];
   const index: string[] = [];
   for (const a of artifacts) {
-    const f = await exportArtifact(a);
+    const f = await exportArtifact(a, audience);
     const folder = folderOf(a).replace(/[^a-z0-9 _-]/gi, "").trim();
     let name = `${folder ? `${folder}/` : ""}${f.name}`;
     const n = (seen.get(name) ?? 0) + 1;

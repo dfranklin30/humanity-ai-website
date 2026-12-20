@@ -59,6 +59,7 @@ import {
   type StudioConfig,
   type StudioRequest, hubExportZipUrl } from "./api";
 import { ArtifactView, BigButton, Card, ChangeBox, ForgeSteps, ModeForm, Notice, RequestStatus, SpikeAppLink, Spinner, kindEmoji } from "./components";
+import { RobotViewContext } from "./RobotMission";
 import { MicButton } from "./ChoiceField";
 import { fLounge, fLoungeAdd, fLoungeRemove, type LoungeItem } from "./api";
 import { BASE } from "../content/program";
@@ -74,7 +75,18 @@ const STAFF_CHAT_CHARS = 4000;
 
 type Tab = "map" | "remix" | "library" | "claude" | "tools" | "projects" | "program" | "classes" | "review" | "lounge" | "people";
 
+/** Adults here: a robot build mission shows as its answer key, with the maker's progress. */
+const STAFF_ROBOT_VIEW = { audience: "staff" as const };
+
 export default function HubApp() {
+  return (
+    <RobotViewContext.Provider value={STAFF_ROBOT_VIEW}>
+      <HubAppInner />
+    </RobotViewContext.Provider>
+  );
+}
+
+function HubAppInner() {
   const [location] = useLocation();
   const [me, setMe] = useState<Facilitator | null | undefined>(undefined);
   const [expired, setExpired] = useState(false);
