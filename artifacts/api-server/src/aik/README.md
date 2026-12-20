@@ -15,7 +15,7 @@ Design rationale: the *Kids AI Studio — Platform Design Brief* and
 | 🎨 Prompt Craft | Orders | fast | assembled prompt + image (facilitator-approved) |
 | 🧭 Quest Helper | Orders + chat | default | fact list / quiz / outline with "check me" flags |
 | 🎬 Video Maker | Orders | default + video model + TTS | three Sora shots cut into one movie with a title card and narration, every frame screened (facilitator-approved) |
-| 🤖 Robotics Lab | Orders + chat | default | parts, build steps, micro:bit MakeCode starter code, a LEGO SPIKE version (kit, parts, Word Blocks), safety note |
+| 🤖 Robotics Lab | Orders + chat | default | parts, build steps, micro:bit MakeCode starter code, a LEGO SPIKE version (kit, parts, Word Blocks, and a button that opens the SPIKE app at spike.legoeducation.com in a new tab), safety note |
 | 📝 Homework Help | chat only | fast | Socratic tutoring, step by step, never just the answer |
 
 Every studio runs through the same pipeline: structured input → PII catcher →

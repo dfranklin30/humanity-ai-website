@@ -34,7 +34,7 @@ import {
   type StudioRequest,
   type VoiceChoice,
   type VoiceOption, childExportZipUrl } from "./api";
-import { ArtifactLoader, BigButton, Card, ChangeBox, ChatPanel, ModeForm, Notice, RequestStatus, Spinner, kindEmoji, type ChatMsg } from "./components";
+import { ArtifactLoader, BigButton, Card, ChangeBox, ChatPanel, ModeForm, Notice, RequestStatus, SpikeLaunchCard, Spinner, kindEmoji, type ChatMsg } from "./components";
 import { KidsRemixTab, type KidStart } from "./KidsRemix";
 import { Avatar } from "./Avatar";
 import { AvatarPlayground } from "./AvatarPlayground";
@@ -628,6 +628,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                 {showChat && mode.interaction === "both" && (
                   <ChatPanel mode={mode} messages={chat.messages} onSend={sendChat} busy={chat.busy} turnsLeft={chatsLeft} maxChars={config.maxChatChars} avatar={me.child.avatar} mic={me.class.micEnabled !== false} />
                 )}
+                {mode.id === "robot" && <SpikeLaunchCard />}
                 {!showChat && (
                   <Card tone="tint" className="text-sm text-slate-700">
                     <p className="font-bold text-violet-800">Director's tips</p>

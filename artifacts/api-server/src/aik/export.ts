@@ -126,6 +126,7 @@ export async function exportArtifact(a: ArtifactRow): Promise<ExportFile> {
               `<ul>${(r.spike.parts ?? []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` +
               `<p>In the SPIKE app, start a Word Blocks project and stack these blocks in order (indented blocks go inside the one above):</p>` +
               `<pre>${esc(r.spike.blocks.join("\n"))}</pre>` +
+              `<p>Open the SPIKE app: <a href="https://spike.legoeducation.com/">spike.legoeducation.com</a></p>` +
               (r.spike.note ? `<p class="note">${esc(r.spike.note)}</p>` : "")
             : "");
         return { name: `${base} - build sheet.html`, mime: "text/html; charset=utf-8", bytes: sheet(r.name ?? a.title, body, "Robotics Lab · build sheet") };
