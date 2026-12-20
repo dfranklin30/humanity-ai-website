@@ -157,6 +157,43 @@ export type ShotFidelity = { shot: number; score: number | null; same: boolean |
 export type FidelityReport = { checked: boolean; reference: "hero portrait" | "first shot" | "none"; threshold: number; shots: ShotFidelity[]; average: number | null; retakes: number };
 export type Movie = { format: "movie"; title: string; style: string; shots: MovieShot[]; movie?: string; narration?: string; madeWith: { shots: boolean; narration: boolean; cut: boolean }; fidelity?: FidelityReport };
 
+/* ------------------------------------------------------------------ *
+ * Robotics Lab build missions
+ * ------------------------------------------------------------------ */
+
+export type RobotKit = "spike_prime" | "spike_essential";
+export const ROBOT_KIT_LABEL: Record<RobotKit, string> = { spike_prime: "SPIKE Prime", spike_essential: "SPIKE Essential" };
+/** What each kit can sense: the Robotics Lab narrows "It senses" to these. */
+export const ROBOT_SENSES: Record<RobotKit, string[]> = {
+  spike_prime: ["distance", "color", "light", "buttons", "tilt/shake"],
+  spike_essential: ["color", "light", "tilt/shake"],
+};
+export type MissionBuildStep = { id: string; do: string; why: string; check: string };
+export type MissionCodeStep = { id: string; goal: string; hints: [string, string, string]; blocks: string[] };
+export type MissionTestStep = { id: string; do: string; expect: string };
+export type Mission = { build: MissionBuildStep[]; code: MissionCodeStep[]; test: MissionTestStep[] };
+export type RobotPlan = {
+  name?: string;
+  job?: string;
+  platform?: "spike";
+  kit?: RobotKit;
+  parts?: string[];
+  steps?: string[];
+  code?: string;
+  safetyNote?: string;
+  note?: string;
+  spike?: { kit?: string; parts?: string[]; blocks?: string[]; note?: string };
+  mission?: Mission;
+};
+export type StepProgress = { done: boolean; hints: number; revealed: boolean; stuck: boolean; photoChecks: number; lastCheck: string };
+export type RobotProgress = { steps: Record<string, StepProgress>; total: number };
+export type RobotSummary = { childId: number; artifactId: number; title: string; done: number; total: number; hints: number; stuck: boolean; updatedAt: string };
+export type StepAction = "done" | "undo" | "hint" | "reveal" | "stuck";
+export const childRobotProgress = (artifactId: number) => call<RobotProgress>("GET", `/child/robots/${artifactId}/progress`);
+export const childRobotStep = (artifactId: number, stepId: string, action: StepAction) =>
+  call<RobotProgress>("POST", `/child/robots/${artifactId}/progress`, { stepId, action });
+export const fRobotProgress = (artifactId: number) => call<RobotProgress>("GET", `/facilitator/robots/${artifactId}/progress`);
+
 export type PublicClass = {
   id: number;
   name: string;
@@ -170,6 +207,8 @@ export type PublicClass = {
   advancedEnabled?: boolean;
   hubAllClasses?: boolean;
   micEnabled: boolean;
+  /** The LEGO SPIKE set this class builds with in Robotics Lab. */
+  robotKit?: RobotKit;
   sessionStartedAt: string;
   createdAt: string;
 };
@@ -248,7 +287,7 @@ export const childMakeAvatar = (code: string, pick: PlaygroundPick) => call<{ av
 export const childSetAvatar = (body: PlaygroundPick | { avatar: string }) => call<{ avatar: string; description?: string }>("POST", "/child/avatar", body);
 export type ChildMe = {
   child: { id: number; nickname: string; avatar: string; muted: boolean };
-  class: { id: number; name: string; modes: ModeId[]; paused: boolean; locked: boolean; ticketLimit: number; chatTurnLimit: number; advancedEnabled?: boolean; hubAllClasses?: boolean; micEnabled?: boolean };
+  class: { id: number; name: string; modes: ModeId[]; paused: boolean; locked: boolean; ticketLimit: number; chatTurnLimit: number; advancedEnabled?: boolean; hubAllClasses?: boolean; micEnabled?: boolean; robotKit?: RobotKit };
   ticketsUsed: number;
   chatTurnsUsed: number;
   requests: StudioRequest[];
@@ -352,12 +391,12 @@ export const fAddFacilitator = (body: { email: string; password: string; display
 export const fClasses = () => call<{ classes: PublicClass[] }>("GET", "/facilitator/classes");
 export const fCreateClass = (name: string) => call<{ class: PublicClass }>("POST", "/facilitator/classes", { name });
 export type ClassFacilitator = { id: number; email: string; displayName: string; owner: boolean };
-export type ClassDetail = { class: PublicClass; children: ChildSummary[]; requests: StudioRequest[]; approvals: ArtifactMeta[]; doors?: Record<string, number>; facilitators?: ClassFacilitator[] };
+export type ClassDetail = { class: PublicClass; children: ChildSummary[]; requests: StudioRequest[]; approvals: ArtifactMeta[]; doors?: Record<string, number>; facilitators?: ClassFacilitator[]; robots?: RobotSummary[] };
 export const fClass = (id: number) => call<ClassDetail>("GET", `/facilitator/classes/${id}`);
 export const fAddClassFacilitator = (classId: number, email: string) => call<{ facilitators: ClassFacilitator[] }>("POST", `/facilitator/classes/${classId}/facilitators`, { email });
 export const fRemoveClassFacilitator = (classId: number, facilitatorId: number) =>
   call<{ facilitators: ClassFacilitator[] }>("DELETE", `/facilitator/classes/${classId}/facilitators/${facilitatorId}`);
-export const fPatchClass = (id: number, patch: Partial<{ name: string; modes: ModeId[]; ticketLimit: number; chatTurnLimit: number; paused: boolean; locked: boolean; soundEnabled: boolean; advancedEnabled: boolean; hubAllClasses: boolean; micEnabled: boolean }>) =>
+export const fPatchClass = (id: number, patch: Partial<{ name: string; modes: ModeId[]; ticketLimit: number; chatTurnLimit: number; paused: boolean; locked: boolean; soundEnabled: boolean; advancedEnabled: boolean; hubAllClasses: boolean; micEnabled: boolean; robotKit: RobotKit }>) =>
   call<{ class: PublicClass }>("PATCH", `/facilitator/classes/${id}`, patch);
 export const fNewSession = (id: number) => call<{ class: PublicClass }>("POST", `/facilitator/classes/${id}/new-session`);
 export const fRotateCode = (id: number) => call<{ class: PublicClass }>("POST", `/facilitator/classes/${id}/rotate-code`);

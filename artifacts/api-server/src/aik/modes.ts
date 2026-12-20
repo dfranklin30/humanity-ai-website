@@ -8,7 +8,7 @@
  * so the form and the server always agree.
  */
 import { aikConfig } from "./config";
-import type { ModeId, ArtifactKind } from "./store";
+import type { ModeId, ArtifactKind, RobotKit } from "./store";
 import { LANGUAGE_LABELS, LANGUAGE_TOPICS } from "./langdata";
 
 export type FieldDef = {
@@ -272,19 +272,20 @@ export const MODES: Record<ModeId, ModeDef> = {
     id: "robot",
     name: "Robotics Lab",
     emoji: "🤖",
-    tagline: "Invent a robot. Get a build plan and starter code.",
-    blurb: "Describe a robot's job. Get safe parts, build steps, micro:bit starter code and a LEGO SPIKE block version, then ask the lab helper how it works.",
+    tagline: "Invent a LEGO SPIKE robot. Build it and code it yourself.",
+    blurb: "Describe a robot's job. You get a build mission for your class's LEGO SPIKE set: build it step by step, code it yourself in the SPIKE app with hints when you need them, then test it.",
     artifactKind: "robot",
     interaction: "both",
     createFields: [
       { key: "name", label: "Robot name", hint: "Snack Scout", required: true, maxChars: 30 },
       { key: "job", label: "Its job", hint: "finds a dropped snack and beeps", required: true },
-      { key: "senses", label: "It senses", hint: "pick one", required: true, choices: ["distance", "light", "sound", "buttons", "tilt/shake"] },
+      // The Studio narrows these to what the class's kit can sense (ROBOT_SENSES); the server accepts any of them.
+      { key: "senses", label: "It senses", hint: "pick one", required: true, choices: ["distance", "color", "light", "buttons", "tilt/shake"] },
       { key: "moves", label: "It moves by", hint: "pick one", required: true, choices: ["wheels", "walking legs", "it stays still", "a spinning arm"] },
-      { key: "extra", label: "Something extra", hint: "it smiles with LEDs", required: false },
+      { key: "extra", label: "Something extra", hint: "it shows a heart on its lights", required: false },
     ],
-    changeHint: "Make it beep faster, add a light sensor, explain the loop…",
-    chatGreeting: "Welcome to the Robotics Lab! Ask me how sensors, motors or the code work. Remember: batteries only, and a grown-up for tools.",
+    changeHint: "Make it go faster, add a sound when it stops, use the color sensor…",
+    chatGreeting: "Welcome to the Robotics Lab! Ask me how your LEGO SPIKE motors, sensors or Word Blocks work. Remember: batteries only, and a grown-up for tools.",
     chatPlaceholder: "How does the distance sensor know something is close?",
     tier: "default",
     maxTokens: 4000,
@@ -554,7 +555,72 @@ export function validateInput(mode: ModeDef, kind: string, raw: any, opts?: { st
  * Prompt construction
  * ------------------------------------------------------------------ */
 
-export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean }): string {
+/* ------------------------------------------------------------------ *
+ * Robotics Lab build missions
+ *
+ * A robot is no longer handed over finished. The model writes a MISSION: the
+ * LEGO SPIKE build broken into small physical steps, the program broken into small code
+ * steps (each with three hints of growing detail and the blocks themselves),
+ * and a few tests. The child does every step; the Studio shows one at a time.
+ * The whole program (the facilitator's answer key) is the code steps' blocks
+ * in order, so the key can never disagree with what the child was taught.
+ * ------------------------------------------------------------------ */
+
+export const ROBOT_KIT_NAME: Record<RobotKit, string> = { spike_prime: "SPIKE Prime", spike_essential: "SPIKE Essential" };
+
+/** What each kit can sense, for the "It senses" choices. */
+export const ROBOT_SENSES: Record<RobotKit, string[]> = {
+  spike_prime: ["distance", "color", "light", "buttons", "tilt/shake"],
+  spike_essential: ["color", "light", "tilt/shake"],
+};
+
+const KIT_FACTS: Record<RobotKit, string> = {
+  spike_prime: `THE KIT IS LEGO EDUCATION SPIKE PRIME. Use only its parts:
+- Large Hub: ports A–F, a 5x5 light matrix, a speaker, left/right/center buttons, a built-in tilt (gyro) sensor.
+- Two medium motors (white), one large motor, a distance sensor (two round "eyes"), a color sensor, a force sensor (push button).
+- LEGO Technic beams, frames, axles, pins, connectors and wheels.
+Every motor and sensor plugs into its own lettered port; say which.`,
+  spike_essential: `THE KIT IS LEGO EDUCATION SPIKE ESSENTIAL. Use only its parts:
+- Small Hub: only TWO ports, A and B; a built-in tilt sensor; a light on top.
+- Two small motors, a color sensor, a 3x3 color light matrix, LEGO bricks, plates, wheels and minifigures.
+- Only two devices can be plugged in at once (ports A and B). There is NO distance sensor, NO force sensor and NO speaker on the hub (sounds play from the tablet or computer running the SPIKE app).`,
+};
+
+const SENSE_MAP = `If the child picked something the kit cannot sense, build the closest thing it CAN and say so kindly in "note":
+- SPIKE has no microphone: for "sound", use the force sensor (Prime) or a hub tilt/shake (Essential).
+- SPIKE Essential has no distance sensor: for "distance", use the color sensor pointed at the floor to spot an edge or a coloured line.
+- "light" on SPIKE means the color sensor's reflected light.
+- "buttons" on SPIKE Prime is the force sensor or the hub's left/right buttons; on Essential use a hub shake or tap instead.`;
+
+const MISSION_RULES = (codeKind: string, palettes: string) => `MISSION RULES — the child (age 8–11) does every step themselves; you are the coach, not the builder.
+- mission.build: 4–8 steps. Each "do" is ONE physical action a child can finish in under two minutes, naming parts by how they look ("the long gray beam", "the white motor"). Plugging each motor or sensor into its port is its own step. "why": up to 15 words on why it matters. "check": a yes/no question they answer by looking ("Is the motor cable in port A?").
+- mission.code: 4–10 steps in program order. Each step adds 1–3 blocks. "goal": what this part makes the robot do, in kid words. "hints": EXACTLY three, each more helpful than the last:
+    1. where to look: the palette name and its colour (${palettes}), not the block;
+    2. which block, by its first words, without the numbers or letters filled in;
+    3. the exact block(s), with every value filled in.
+  "blocks": ${codeKind} for THIS step only, one block per line, exactly as it reads in the editor, values filled in. Blocks inside forever, repeat or if are indented two spaces per level (indent relative to the whole program).
+- Read in order, the code steps' blocks ARE the whole program, and it must really do the job with the parts in the build.
+- mission.test: 2–4 steps. "do": what to try, "expect": what should happen if it works.
+- Short sentences, warm and encouraging. Never call it easy. Never invent a block, part or port that does not exist.`;
+
+export function robotMissionPrompt(kit: RobotKit): string {
+  const safety = "SAFETY: batteries only (never mains power), no soldering, no cutting tools without a grown-up, no drones/blades/projectiles, no chemicals. Say so in safetyNote.";
+  return `You are a friendly LEGO robotics coach for children aged 8–11.${COMMON_RULES}
+${safety}
+${KIT_FACTS[kit]}
+SPIKE is programmed with Word Blocks (LEGO's Scratch-style blocks) in the SPIKE app.
+${SENSE_MAP}
+OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
+{"name": string, "job": string, "parts": [string x3-8], "safetyNote": string, "note": string,
+ "mission": {"build": [{"do": string, "why": string, "check": string}], "code": [{"goal": string, "hints": [string, string, string], "blocks": [string]}], "test": [{"do": string, "expect": string}]}}
+- parts: the ${ROBOT_KIT_NAME[kit]} parts with their hub ports, e.g. "${kit === "spike_prime" ? "Large Hub" : "Small Hub"}", "${kit === "spike_prime" ? "2 medium motors on ports A and B" : "2 small motors on ports A and B"}".
+- note: one short sentence for the child: which hub button starts the program, or why you swapped a sensor.
+- Word Blocks read like: "when program starts", "set movement motors to A+B", "start moving forward", "move forward for 10 cm", "wait until C is closer than 10 cm", "stop moving", "A run clockwise for 1 rotations", "turn on [heart] for 2 seconds", "play beep 72 for 0.2 seconds", "forever", "if C is closer than 10 cm then", "wait 1 seconds".
+${MISSION_RULES("Word Blocks", "Events yellow, Motors blue, Movement pink, Light purple, Sound magenta, Control orange, Sensors light blue, Operators green, Variables orange")}`;
+}
+
+export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean; robot?: { kit: RobotKit } }): string {
+  if (mode.id === "robot" && opts.robot) return robotMissionPrompt(opts.robot.kit);
   switch (mode.id) {
     case "video":
       return `You plan tiny animated movies for children. Each shot you plan is filmed separately by a text-to-video model, then the shots are cut together behind a title card with a narrator reading your descriptions.${COMMON_RULES}

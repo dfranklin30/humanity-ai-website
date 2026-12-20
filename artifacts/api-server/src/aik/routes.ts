@@ -22,7 +22,7 @@ import * as store from "./store";
 import { hashPassword, verifyPassword } from "../auth";
 import { logger } from "../lib/logger";
 import { publicModes, getMode } from "./modes";
-import { runRequest, stashPhoto, subscribe, publish, toPublicRequest, toChildRequest, toPublicClass, REMIX_FROM_KEY, PROJECT_KEY } from "./pipeline";
+import { runRequest, stashPhoto, subscribe, publish, toPublicRequest, toChildRequest, toPublicClass, REMIX_FROM_KEY, PROJECT_KEY, missionOf, missionStepIds, applyStepAction, type RobotSummary } from "./pipeline";
 import { filesOf, representation, kindName, suggestValues, generateIdeas, runHeroJob, validateHero, parseHero, REMIX_TOOLS, HERO_STYLES } from "./remix";
 import { listVoices, findVoice } from "./voices";
 import { KID_MESSAGES, contentSafetyImage, screenInput } from "./safety";
@@ -642,6 +642,7 @@ export function registerAikRoutes(app: Express): void {
         // Roadmap 6.3: which doors children took after a held or blocked order, so the themes can be tuned.
         doors: await store.countDoors(klass.id, klass.session_started_at),
         facilitators: (await store.listClassFacilitators(klass)).map(publicClassFacilitator),
+        robots: await classRobotSummaries(klass.id),
       });
     }),
   );
@@ -707,6 +708,7 @@ export function registerAikRoutes(app: Express): void {
           advancedEnabled: z.boolean().optional(),
           hubAllClasses: z.boolean().optional(),
           micEnabled: z.boolean().optional(),
+          robotKit: z.enum(["spike_prime", "spike_essential"]).optional(),
         })
         .safeParse(req.body);
       if (!body.success) return void res.status(400).json({ error: "Invalid settings." });
@@ -721,6 +723,7 @@ export function registerAikRoutes(app: Express): void {
       if (body.data.advancedEnabled !== undefined) patch.advanced_enabled = body.data.advancedEnabled;
       if (body.data.hubAllClasses !== undefined) patch.hub_all_classes = body.data.hubAllClasses;
       if (body.data.micEnabled !== undefined) patch.mic_enabled = body.data.micEnabled;
+      if (body.data.robotKit !== undefined) patch.robot_kit = body.data.robotKit;
       const updated = await store.updateClass(klass.id, patch);
       if (!updated) return void res.status(404).json({ error: "Class not found." });
       await store.audit(klass.id, "facilitator", (req as FReq).facilitator.id, "class_updated", body.data);
@@ -1227,6 +1230,7 @@ export function registerAikRoutes(app: Express): void {
           advancedEnabled: klass.advanced_enabled,
           hubAllClasses: klass.hub_all_classes,
           micEnabled: klass.mic_enabled,
+          robotKit: klass.robot_kit,
         },
         ticketsUsed: tickets,
         chatTurnsUsed: chatTurns,
@@ -1533,6 +1537,98 @@ export function registerAikRoutes(app: Express): void {
       await store.setArtifactPublished(a.id, publishIt);
       await store.audit(klass.id, "child", child.id, publishIt ? "artifact_published" : "artifact_unpublished", { artifactId: a.id });
       res.json({ ok: true });
+    }),
+  );
+
+  /* ---------------- Robotics Lab build missions: step progress ----------------
+   * A child works through their own robot's mission one step at a time. Hints
+   * climb one rung at a time, and "show me" (the step's blocks) opens only after
+   * the third hint. Facilitators watch it live on the roster.               */
+
+  function stepMap(rows: store.RobotStepRow[]) {
+    return Object.fromEntries(rows.map((r) => [r.step_id, { done: r.done, hints: r.hints, revealed: r.revealed, stuck: r.stuck, photoChecks: r.photo_checks, lastCheck: r.last_check }]));
+  }
+
+  async function ownRobot(req: Request, res: Response) {
+    const { child } = req as CReq;
+    const a = await store.getArtifact(Number(req.params.aid));
+    const mission = a && a.kind === "robot" && a.child_id === child.id ? missionOf(a.content) : null;
+    if (!a || !mission) {
+      res.status(404).json({ error: "That robot isn't here." });
+      return null;
+    }
+    return { a, mission };
+  }
+
+  app.get(
+    `${base}/child/robots/:aid/progress`,
+    requireChild,
+    wrap(async (req, res) => {
+      const own = await ownRobot(req, res);
+      if (!own) return;
+      res.json({ steps: stepMap(await store.listRobotProgress(own.a.id)), total: missionStepIds(own.mission).length });
+    }),
+  );
+
+  app.post(
+    `${base}/child/robots/:aid/progress`,
+    requireChild,
+    wrap(async (req, res) => {
+      const { child, klass } = req as CReq;
+      if (!allow(`robotstep:${child.id}`, 60)) return void res.status(429).json({ error: "Whoa, fast fingers! Wait a moment." });
+      const own = await ownRobot(req, res);
+      if (!own) return;
+      const body = z.object({ stepId: z.string().max(8), action: z.enum(["done", "undo", "hint", "reveal", "stuck"]) }).safeParse(req.body);
+      if (!body.success || !missionStepIds(own.mission).includes(body.data.stepId)) return void res.status(400).json({ error: "Pick a step." });
+      const { stepId, action } = body.data;
+      const step = applyStepAction(await store.getRobotStep(own.a.id, stepId), stepId, action);
+      if (!step.ok) return void res.status(400).json({ error: step.error });
+      await store.saveRobotStep(own.a.id, child.id, stepId, step.next);
+      await store.audit(klass.id, "child", child.id, "robot_step", { artifactId: own.a.id, stepId, action });
+      const steps = stepMap(await store.listRobotProgress(own.a.id));
+      const total = missionStepIds(own.mission).length;
+      publish(klass.id, { type: "coach", robot: robotSummaryOf(child.id, own.a.id, own.a.title, steps, total) });
+      res.json({ steps, total });
+    }),
+  );
+
+  function robotSummaryOf(childId: number, artifactId: number, title: string, steps: ReturnType<typeof stepMap>, total: number): RobotSummary {
+    const all = Object.values(steps);
+    return {
+      childId,
+      artifactId,
+      title,
+      done: all.filter((s) => s.done).length,
+      total,
+      hints: all.reduce((n, s) => n + s.hints, 0),
+      stuck: all.some((s) => s.stuck && !s.done),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  /** Each child's latest robot mission in a class, for the roster. */
+  async function classRobotSummaries(classId: number): Promise<RobotSummary[]> {
+    const out: RobotSummary[] = [];
+    for (const r of await store.classRobotProgress(classId)) {
+      const a = await store.getArtifact(r.artifact_id);
+      const mission = a ? missionOf(a.content) : null;
+      if (!mission) continue;
+      out.push({ childId: r.child_id, artifactId: r.artifact_id, title: r.title, done: r.done, total: missionStepIds(mission).length, hints: r.hints, stuck: r.stuck, updatedAt: r.updated_at });
+    }
+    return out;
+  }
+
+  /** A facilitator (or staff) looking at one robot: where its maker is, step by step. */
+  app.get(
+    `${base}/facilitator/robots/:aid/progress`,
+    requireFacilitator,
+    wrap(async (req, res) => {
+      const f = (req as FReq).facilitator;
+      const a = await store.getArtifact(Number(req.params.aid));
+      const klass = a ? await store.getClass(a.class_id) : null;
+      const mission = a?.kind === "robot" ? missionOf(a.content) : null;
+      if (!a || !klass || !mission || !(await store.canManageClass(f, klass))) return void res.status(404).json({ error: "Not found." });
+      res.json({ steps: stepMap(await store.listRobotProgress(a.id)), total: missionStepIds(mission).length });
     }),
   );
 
@@ -2316,7 +2412,7 @@ export function registerAikRoutes(app: Express): void {
     wrap(async (req, res) => {
       const a = await artifactAccess(req, res);
       if (!a) return;
-      const f = await exportArtifact(a);
+      const f = await exportArtifact(a, req.session.aikFacilitator ? "staff" : "kid");
       await store.audit(a.class_id, req.session.aikFacilitator ? "facilitator" : "child", req.session.aikFacilitator?.id ?? req.session.aikChild?.id ?? null, "artifact_exported", { artifactId: a.id, kind: a.kind, file: f.name }).catch(() => {});
       res.setHeader("Content-Type", f.mime);
       res.setHeader("Content-Disposition", `attachment; filename="${f.name.replace(/"/g, "")}"`);
@@ -2353,7 +2449,7 @@ export function registerAikRoutes(app: Express): void {
       const data = await store.exportClass(klass.id);
       const children: { id: number; nickname?: string }[] = data.children ?? [];
       const names = new Map(children.map((c) => [c.id, c.nickname ?? `child-${c.id}`]));
-      const zip = await exportBundle(data.artifacts as store.ArtifactRow[], (a) => (a.child_id ? names.get(a.child_id) ?? `child-${a.child_id}` : "facilitator"));
+      const zip = await exportBundle(data.artifacts as store.ArtifactRow[], (a) => (a.child_id ? names.get(a.child_id) ?? `child-${a.child_id}` : "facilitator"), "staff");
       await store.audit(klass.id, "facilitator", (req as FReq).facilitator.id, "class_work_exported", { pieces: data.artifacts?.length ?? 0 }).catch(() => {});
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="${safeFileName(klass.name, `class-${klass.id}`)} - studio work.zip"`);
@@ -2370,7 +2466,7 @@ export function registerAikRoutes(app: Express): void {
       const ws = await workspaceFor(req);
       const metas = await store.listWorkspaceArtifacts(ws.id, null, 500);
       const full = (await Promise.all(metas.map((m) => store.getArtifact(m.id)))).filter((a): a is store.ArtifactRow => Boolean(a));
-      const zip = await exportBundle(full);
+      const zip = await exportBundle(full, undefined, "staff");
       await store.audit(ws.id, "facilitator", (req as FReq).facilitator.id, "hub_exported", { pieces: full.length }).catch(() => {});
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="hub work.zip"`);

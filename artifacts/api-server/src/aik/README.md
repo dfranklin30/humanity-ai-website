@@ -15,7 +15,7 @@ Design rationale: the *Kids AI Studio — Platform Design Brief* and
 | 🎨 Prompt Craft | Orders | fast | assembled prompt + image (facilitator-approved) |
 | 🧭 Quest Helper | Orders + chat | default | fact list / quiz / outline with "check me" flags |
 | 🎬 Video Maker | Orders | default + video model + TTS | three Sora shots cut into one movie with a title card and narration, every frame screened (facilitator-approved) |
-| 🤖 Robotics Lab | Orders + chat | default | parts, build steps, micro:bit MakeCode starter code, a LEGO SPIKE version (kit, parts, Word Blocks, and a button that opens the SPIKE app at spike.legoeducation.com in a new tab), safety note |
+| 🤖 Robotics Lab | Mission + chat | default | a LEGO SPIKE build mission for the class's kit (Prime or Essential): build steps, code steps with three hints and "show me", tests; progress saved per step; facilitators get the answer key |
 | 📝 Homework Help | chat only | fast | Socratic tutoring, step by step, never just the answer |
 
 Every studio runs through the same pipeline: structured input → PII catcher →
@@ -135,6 +135,28 @@ ElevenLabs voice (`POST /artifacts/:id/speak-page`).
 `aik_projects` groups artifacts; `aik_artifacts.project_id` is the link.
 Week modules render at `/aiforkids/week/1..8` and `/aiforkids/hub/week/1..8`,
 both behind the same sign-in.
+
+## Robotics Lab: LEGO SPIKE build missions
+
+A robot is not handed over finished. The model writes a **mission** for the
+class's LEGO SPIKE set (`aik_classes.robot_kit`: `spike_prime` or
+`spike_essential`, set on the class dashboard): build steps, code steps and
+tests (`robotMissionPrompt` in `modes.ts`, cleaned by `cleanMission` in
+`pipeline.ts`). The child does every step in the SPIKE app, which opens in its
+own window beside the Studio (spike.legoeducation.com cannot be framed).
+
+- Code steps climb a help ladder: hint 1 (which palette, by colour), hint 2
+  (which block), hint 3 (the exact block), then "show me" for that step's
+  blocks. `applyStepAction` holds the rules; `aik_robot_progress` stores one
+  row per step (words only).
+- `GET/POST /child/robots/:id/progress` (own robot only),
+  `GET /facilitator/robots/:id/progress`; the class detail carries `robots`
+  and the feed sends `{type:"coach"}` so the roster chip updates live.
+- Facilitators and the staff Hub see the answer key; the kids' printed card
+  has goals and hints 1–2, the facilitator export adds hint 3 and the program.
+- In Robotics Lab "LEGO" is not screened as a brand (`screeningText`), and
+  fixed-choice values are never screened anywhere: they are our own words.
+- Robots made before missions keep their old view and their old change prompt.
 
 ## The Remix workflow for children (`/aiforkids/studio` → Remix)
 

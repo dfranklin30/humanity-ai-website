@@ -40,14 +40,28 @@ import {
   type ChildSummary,
   type ClassDetail,
   type ClassFacilitator,
+  type RobotKit,
+  type RobotSummary,
   type Facilitator,
   type ModeId,
   type PublicClass,
   type StudioConfig,
   type StudioRequest, fExportZipUrl } from "./api";
 import { ArtifactLoader, BigButton, Card, ChangeBox, ModeForm, Notice, RequestStatus, Spinner, kindEmoji, summarizeInput } from "./components";
+import { RobotViewContext } from "./RobotMission";
+
+/** Adults here: a robot build mission shows as its answer key, with the maker's progress. */
+const STAFF_ROBOT_VIEW = { audience: "staff" as const };
 
 export default function FacilitatorApp() {
+  return (
+    <RobotViewContext.Provider value={STAFF_ROBOT_VIEW}>
+      <FacilitatorAppInner />
+    </RobotViewContext.Provider>
+  );
+}
+
+function FacilitatorAppInner() {
   const [config, setConfig] = useState<StudioConfig | null>(null);
   const [me, setMe] = useState<Facilitator | null | undefined>(undefined);
   const [classId, setClassId] = useState<number | null>(null);
@@ -400,6 +414,10 @@ function ClassDashboard({ config, me, classId, onGone }: { config: StudioConfig;
           setDetail((d) => (d ? { ...d, class: data.klass } : d));
         } else if (data.type === "approval") {
           void load();
+        } else if (data.type === "coach") {
+          // A child moved through a Robotics Lab mission: update their roster chip in place.
+          const r: RobotSummary = data.robot;
+          setDetail((d) => (d ? { ...d, robots: [...(d.robots ?? []).filter((x) => x.childId !== r.childId), r] } : d));
         }
       } catch {
         /* ignore */
@@ -521,6 +539,16 @@ function ClassDashboard({ config, me, classId, onGone }: { config: StudioConfig;
               <span className="block text-xs font-normal text-slate-500">The Arcade and Gallery also show approved, shared work from your other classes, not only this one.</span>
             </span>
             <input type="checkbox" checked={k.hubAllClasses === true} onChange={(e) => patch({ hubAllClasses: e.target.checked })} data-testid="hub-all-switch" />
+          </label>
+          <label className="mt-2 flex items-center justify-between gap-3 text-sm">
+            <span className="font-bold text-slate-700">
+              LEGO SPIKE kit
+              <span className="block text-xs font-normal text-slate-500">Robotics Lab builds SPIKE missions with this set's parts and blocks. Kids can still pick micro:bit instead.</span>
+            </span>
+            <select value={k.robotKit ?? "spike_prime"} onChange={(e) => patch({ robotKit: e.target.value as RobotKit })} className="rounded-lg border border-slate-300 px-2 py-1 text-sm" data-testid="robot-kit">
+              <option value="spike_prime">SPIKE Prime</option>
+              <option value="spike_essential">SPIKE Essential</option>
+            </select>
           </label>
           {detail.doors && (
             <p className="mt-3 text-xs text-slate-600" title="After a held or blocked order, which door the child chose. Use it to tune the themes.">
@@ -750,7 +778,7 @@ function Roster({ detail, config, onChange }: { detail: ClassDetail; config: Stu
       {error && <div className="mt-2"><Notice>{error}</Notice></div>}
       <ul className="mt-3 divide-y divide-slate-100">
         {detail.children.map((c) => (
-          <RosterRow key={c.id} c={c} limit={detail.class.ticketLimit} onAct={act} classId={classId} />
+          <RosterRow key={c.id} c={c} limit={detail.class.ticketLimit} robot={detail.robots?.find((r) => r.childId === c.id)} onAct={act} classId={classId} />
         ))}
       </ul>
       <form
@@ -786,7 +814,7 @@ function Roster({ detail, config, onChange }: { detail: ClassDetail; config: Stu
   );
 }
 
-function RosterRow({ c, limit, classId, onAct }: { c: ChildSummary; limit: number; classId: number; onAct: (fn: () => Promise<unknown>) => Promise<void> }) {
+function RosterRow({ c, limit, classId, robot, onAct }: { c: ChildSummary; limit: number; classId: number; robot?: RobotSummary; onAct: (fn: () => Promise<unknown>) => Promise<void> }) {
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
       <Avatar value={c.avatar} size="md" />
@@ -794,6 +822,17 @@ function RosterRow({ c, limit, classId, onAct }: { c: ChildSummary; limit: numbe
       <span className="text-xs text-slate-500">
         {c.ticketsUsed}/{limit} orders · {c.chatTurnsUsed} chats
       </span>
+      {robot && (
+        <span
+          className={cx("rounded-full px-2 py-0.5 text-xs font-bold", robot.stuck ? "bg-rose-100 text-rose-800" : robot.done >= robot.total ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900")}
+          title="Robotics Lab build mission"
+          data-testid="roster-robot"
+        >
+          🤖 {robot.title} · step {Math.min(robot.done + 1, robot.total)}/{robot.total}
+          {robot.hints ? ` · ${robot.hints} hint${robot.hints > 1 ? "s" : ""}` : ""}
+          {robot.stuck ? " · stuck" : robot.done >= robot.total ? " · done 🎉" : ""}
+        </span>
+      )}
       <span className={cx("rounded-full px-2 py-0.5 text-xs font-bold", c.consentRecorded ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")}>{c.consentRecorded ? "Consent ✓" : "No consent form yet"}</span>
       {c.muted && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-700">Muted</span>}
       <span className="ml-auto flex flex-wrap items-center gap-1">
