@@ -11,7 +11,7 @@ import { logger } from "../lib/logger";
 import { aikConfig, isMusicConfigured } from "./config";
 import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
-import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, type ModeDef, type DeskTool, type DeskSubject } from "./modes";
+import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, robotCoachPrompt, type ModeDef, type DeskTool, type DeskSubject, type RobotCoachRef, type RobotCoachStep } from "./modes";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
 import { sendCareAlert } from "./mail";
 import { forgeGame, refineJson, type ForgeStep } from "./forge";
@@ -398,7 +398,7 @@ export async function runRequest(requestId: number): Promise<void> {
 
     // Guided chat turns have their own, shorter path.
     if (input.kind === "chat") {
-      await runChatTurn(req, mode, input.message, flags, takePhoto(req.id), { tool: input.tool, subject: input.subject });
+      await runChatTurn(req, mode, input.message, flags, takePhoto(req.id), { tool: input.tool, subject: input.subject }, input.coach);
       return;
     }
 
@@ -1000,6 +1000,88 @@ export function applyStepAction(prev: StepState | null, stepId: string, action: 
   return { ok: true, next };
 }
 
+const ROBOT_COACH_FALLBACK = "You're close! Tap the 💡 hint button on your step, then look in the colour palette it names. What blocks do you see there?";
+
+/**
+ * Does a reply say one of this step's blocks word for word? Only blocks of
+ * four or more words count: "wait until C is closer than 10 cm" gives the
+ * answer away, "stop moving" is just how people talk about robots.
+ */
+export function leaksBlocks(reply: string, blocks: string[]): boolean {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9+ ]/g, " ").replace(/\s+/g, " ").trim();
+  const r = ` ${norm(reply)} `;
+  return blocks.map(norm).some((b) => b.split(" ").length >= 4 && r.includes(` ${b} `));
+}
+
+/** The child's own robot and mission step, with the hints they have opened, for the coach. Null if it isn't theirs. */
+export async function robotCoachStep(req: Pick<RequestRow, "child_id" | "class_id">, ref: RobotCoachRef): Promise<RobotCoachStep | null> {
+  const a = await store.getArtifact(ref.robotId);
+  if (!a || a.kind !== "robot" || a.class_id !== req.class_id || (req.child_id !== null && a.child_id !== req.child_id)) return null;
+  const m = missionOf(a.content);
+  if (!m) return null;
+  let robot: { name?: string; job?: string; kit?: string; parts?: string[] } = {};
+  try {
+    robot = JSON.parse(a.content);
+  } catch {
+    /* missionOf already parsed it */
+  }
+  const ids = missionStepIds(m);
+  const n = ids.indexOf(ref.stepId);
+  if (n === -1) return null;
+  const progress = await store.getRobotStep(a.id, ref.stepId);
+  const base = {
+    robot: { name: robot.name ?? a.title, job: robot.job ?? "", kit: (store.ROBOT_KITS.includes(robot.kit as store.RobotKit) ? robot.kit : "spike_prime") as store.RobotKit, parts: robot.parts ?? [] },
+    n: n + 1,
+    of: ids.length,
+  };
+  const build = m.build.find((x) => x.id === ref.stepId);
+  if (build) return { ...base, phase: "build", text: build.do, check: build.check, hintsOpened: [], blocks: [] };
+  const test = m.test.find((x) => x.id === ref.stepId);
+  if (test) return { ...base, phase: "test", text: test.do, expect: test.expect, hintsOpened: [], blocks: [] };
+  const code = m.code.find((x) => x.id === ref.stepId)!;
+  return { ...base, phase: "code", text: code.goal, hintsOpened: code.hints.slice(0, Math.min(3, progress?.hints ?? 0)), blocks: code.blocks };
+}
+
+export type BuildCheck = { looksRight: boolean | null; message: string };
+
+/**
+ * One look at a photo of a child's LEGO build, for one build step. The vision
+ * model answers the step's own check question and nothing else; it is told to
+ * look only at the LEGO and never to describe a person. Advisory: anything
+ * unclear comes back as "check it with your eyes". The photo is never kept.
+ */
+export async function checkBuildPhoto(step: RobotCoachStep, photoDataUri: string): Promise<BuildCheck> {
+  const unsure: BuildCheck = { looksRight: null, message: `I couldn't tell from that picture. Check it with your eyes: ${step.check || step.text}` };
+  const system = `You check photos of children's LEGO SPIKE builds for a supervised after-school club (ages 8–11).
+Look ONLY at the LEGO. If a person, a face or a body part other than a hand is clearly in the picture, set "person" to true and say nothing about them.
+The build step the child just did: "${step.text}"${step.check ? `\nThe question to answer from the photo: "${step.check}"` : ""}
+Kit: LEGO ${ROBOT_KIT_NAME[step.robot.kit]}. Parts in this robot: ${step.robot.parts.join("; ")}.
+Reply with ONLY a JSON object: {"person": boolean, "looksRight": boolean, "saw": string, "tip": string}
+- saw: up to 20 words on what you can see of the build.
+- tip: if it does not look right yet, ONE kind, specific thing to fix (up to 25 words); otherwise "".
+- If you cannot see the build well enough to tell, set looksRight to false and make the tip "Take the picture closer, in good light."`;
+  let raw = "";
+  try {
+    raw = await completeText({ system, user: "Here is my build for this step.", photoDataUri, maxTokens: 220, temperature: 0, tier: "default", mockKind: "build_check" });
+  } catch {
+    return unsure;
+  }
+  return readBuildCheck(raw, step);
+}
+
+/** The vision model's answer, read defensively: a person in view, or anything unreadable, never becomes a verdict. */
+export async function readBuildCheck(raw: string, step: Pick<RobotCoachStep, "text" | "check">): Promise<BuildCheck> {
+  const unsure: BuildCheck = { looksRight: null, message: `I couldn't tell from that picture. Check it with your eyes: ${step.check || step.text}` };
+  const v = extractJson<{ person?: boolean; looksRight?: boolean; saw?: string; tip?: string }>(raw);
+  if (!v || typeof v.looksRight !== "boolean") return unsure;
+  if (v.person) return { looksRight: null, message: "Try again with just your robot in the picture." };
+  const saw = str(v.saw, 160);
+  const tip = str(v.tip, 200);
+  const out = await screenOutputText([saw, tip].join("\n"));
+  if (!out.ok) return unsure;
+  return v.looksRight ? { looksRight: true, message: `Looks right! ${saw}`.trim() } : { looksRight: false, message: `Not quite yet. ${tip || saw}`.trim() };
+}
+
 /** Every step id in the order the child meets them. */
 export function missionStepIds(m: Mission): string[] {
   return [...m.build.map((s) => s.id), ...m.code.map((s) => s.id), ...m.test.map((s) => s.id)];
@@ -1206,7 +1288,7 @@ function takePhoto(requestId: number): string | undefined {
  * worksheet on a kitchen table is a photo of a child's home, and it has no
  * business persisting in a database.
  */
-async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flags: Flag[], photoDataUri?: string, desk?: { tool?: DeskTool; subject?: DeskSubject }): Promise<void> {
+async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flags: Flag[], photoDataUri?: string, desk?: { tool?: DeskTool; subject?: DeskSubject }, coachRef?: RobotCoachRef): Promise<void> {
   // Find or create the transcript artifact.
   let convo: ArtifactRow | null = req.project_artifact_id ? await store.getArtifact(req.project_artifact_id) : null;
   if (convo && (convo.kind !== "chat" || convo.class_id !== req.class_id || (req.child_id !== null && convo.child_id !== req.child_id))) convo = null;
@@ -1225,9 +1307,12 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
   // The API requires alternation starting with a user turn; drop a leading assistant greeting if present.
   while (turns.length && turns[0].role !== "user") turns.shift();
 
+  // Robotics Lab "I'm stuck": the helper knows this child's robot and the step they are on.
+  const coach = mode.id === "robot" && coachRef ? await robotCoachStep(req, coachRef) : null;
+
   let reply: string;
   try {
-    const system = chatSystemPrompt(mode, desk);
+    const system = chatSystemPrompt(mode, desk, coach ? robotCoachPrompt(coach) : undefined);
     reply = await completeText({ system, turns, photoDataUri, maxTokens: mode.id === "homework" ? mode.maxTokens : 350, temperature: 0.5, tier: mode.tier === "oss" ? "oss" : "fast", mockKind: "chat" });
     // The leak guard protects the child's own problem: it runs for the hint
     // and check tools, where the model is talking about THEIR work. A lesson's
@@ -1246,6 +1331,20 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
         mockKind: "chat",
       }).catch(() => "");
       reply = retry && !leaksAnswer(retry) ? retry : HOMEWORK_FALLBACK;
+      flags.push({ layer: "output", category: "answer_withheld" });
+    }
+    // Before hint 2 the child hasn't been told the block yet; the helper must not say it either.
+    if (coach && coach.phase === "code" && coach.hintsOpened.length < 2 && leaksBlocks(reply, coach.blocks)) {
+      logger.info({ requestId: req.id }, "[aik] robot coach named the block too early; rewriting");
+      const retry = await completeText({
+        system: system + "\n\nYOUR PREVIOUS DRAFT SAID THE BLOCK'S WORDS. Rewrite it without them: point to the palette by its colour or the 💡 hint button, and ask one small question. Under 50 words.",
+        turns,
+        maxTokens: 300,
+        temperature: 0.3,
+        tier: mode.tier === "oss" ? "oss" : "fast",
+        mockKind: "chat",
+      }).catch(() => "");
+      reply = retry && !leaksBlocks(retry, coach.blocks) ? retry : ROBOT_COACH_FALLBACK;
       flags.push({ layer: "output", category: "answer_withheld" });
     }
   } catch (err) {

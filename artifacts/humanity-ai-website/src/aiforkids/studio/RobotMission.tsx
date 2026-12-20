@@ -15,7 +15,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../components/ui";
-import { ApiError, childRobotProgress, childRobotStep, fRobotProgress, ROBOT_KIT_LABEL, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
+import { ApiError, childRobotCheck, childRobotProgress, childRobotStep, fRobotProgress, ROBOT_KIT_LABEL, type BuildCheck, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
 import { BigButton, Notice, SPIKE_APP_URL, spikeBlockColor } from "./components";
 
 export type RobotViewContextValue = {
@@ -58,6 +58,23 @@ function openBeside(url: string, name: string): boolean {
     /* fall through to a normal tab */
   }
   return false;
+}
+
+/** Which step a child is looking at, per robot, for this browser tab only. */
+function readStep(artifactId: number): string {
+  try {
+    return sessionStorage.getItem(`aik-mission-step-${artifactId}`) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveStep(artifactId: number, stepId: string) {
+  try {
+    if (stepId) sessionStorage.setItem(`aik-mission-step-${artifactId}`, stepId);
+    else sessionStorage.removeItem(`aik-mission-step-${artifactId}`);
+  } catch {
+    /* private window: they start at the first unfinished step instead */
+  }
 }
 
 type FlatStep =
@@ -152,9 +169,10 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
       .then((p) => {
         if (!alive) return;
         setProgress(p);
-        // Pick up where they left off: the first step not done yet.
+        // Back on the step they were looking at (the Studio re-draws this after a chat), else the first step not done yet.
+        const remembered = steps.findIndex((s) => s.id === readStep(artifactId));
         const first = steps.findIndex((s) => !p.steps[s.id]?.done);
-        setAt(first === -1 ? steps.length : first);
+        setAt(remembered !== -1 ? remembered : first === -1 ? steps.length : first);
       })
       .catch(() => alive && (setProgress({ steps: {}, total: steps.length }), setAt(0)));
     return () => {
@@ -184,7 +202,9 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
   const doneCount = steps.filter((s) => progress.steps[s.id]?.done).length;
   const finished = at >= steps.length;
   const go = (i: number) => {
-    setAt(Math.max(0, Math.min(steps.length, i)));
+    const next = Math.max(0, Math.min(steps.length, i));
+    setAt(next);
+    saveStep(artifactId, steps[next]?.id ?? "");
     cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
@@ -228,6 +248,7 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
         ) : (
           <StepCard
             key={steps[at].id}
+            artifactId={artifactId}
             step={steps[at]}
             progress={progress.steps[steps[at].id]}
             busy={busy}
@@ -243,6 +264,7 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
 }
 
 function StepCard({
+  artifactId,
   step,
   progress,
   busy,
@@ -251,6 +273,7 @@ function StepCard({
   onPrev,
   onStuck,
 }: {
+  artifactId: number;
   step: FlatStep;
   progress?: { done: boolean; hints: number; revealed: boolean; stuck: boolean };
   busy: boolean;
@@ -285,6 +308,7 @@ function StepCard({
           <p className="mt-2 text-xl font-extrabold leading-snug text-slate-900">{step.do}</p>
           {step.why && <p className="mt-1 text-sm text-slate-600">Why: {step.why}</p>}
           {step.check && <p className="mt-3 rounded-2xl bg-white px-3 py-2 text-base font-bold text-slate-800 ring-1 ring-amber-200">👀 Check: {step.check}</p>}
+          <PhotoCheck artifactId={artifactId} stepId={step.id} />
         </>
       )}
 
@@ -355,6 +379,77 @@ function StepCard({
           Skip for now →
         </button>
       </div>
+    </div>
+  );
+}
+
+/** A photo, made small in the browser before it is sent (a phone picture can be 5 MB). */
+function shrinkPhoto(file: File, max = 1280): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("unreadable"));
+    };
+    img.src = url;
+  });
+}
+
+/** 📸 Check my build: the AI looks at one picture of this step, once. Nothing is saved but its answer. */
+function PhotoCheck({ artifactId, stepId }: { artifactId: number; stepId: string }) {
+  const input = useRef<HTMLInputElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [verdict, setVerdict] = useState<BuildCheck | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setVerdict(null);
+    try {
+      const photo = await shrinkPhoto(file);
+      const r = await childRobotCheck(artifactId, stepId, photo);
+      setVerdict(r.verdict);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "That picture didn't work. Try taking it again.");
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+  return (
+    <div className="mt-3 space-y-2">
+      <input ref={input} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} data-testid="photo-input" />
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+        className="rounded-full bg-white px-4 py-1.5 text-sm font-extrabold text-amber-900 ring-2 ring-amber-300 hover:ring-amber-500 disabled:opacity-50"
+        data-testid="photo-check"
+      >
+        {busy ? "📸 Looking…" : "📸 Check my build"}
+      </button>
+      <span className="ml-2 text-xs text-slate-500">Take a picture of just your robot. It's looked at once and never saved.</span>
+      {verdict && (
+        <p
+          className={cx("rounded-2xl px-3 py-2 text-base font-bold ring-1", verdict.looksRight ? "bg-emerald-50 text-emerald-900 ring-emerald-200" : "bg-white text-amber-900 ring-amber-200")}
+          data-testid="photo-verdict"
+        >
+          {verdict.looksRight ? "✅ " : "🔍 "}
+          {verdict.message}
+        </p>
+      )}
+      {error && <Notice>{error}</Notice>}
     </div>
   );
 }

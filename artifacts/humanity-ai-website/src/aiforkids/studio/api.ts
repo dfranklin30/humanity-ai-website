@@ -193,6 +193,10 @@ export const childRobotProgress = (artifactId: number) => call<RobotProgress>("G
 export const childRobotStep = (artifactId: number, stepId: string, action: StepAction) =>
   call<RobotProgress>("POST", `/child/robots/${artifactId}/progress`, { stepId, action });
 export const fRobotProgress = (artifactId: number) => call<RobotProgress>("GET", `/facilitator/robots/${artifactId}/progress`);
+export type BuildCheck = { looksRight: boolean | null; message: string };
+/** 📸 One picture of one build step: screened, looked at once, never saved. */
+export const childRobotCheck = (artifactId: number, stepId: string, photo: string) =>
+  call<{ verdict: BuildCheck }>("POST", `/child/robots/${artifactId}/check`, { stepId, photo });
 
 export type PublicClass = {
   id: number;

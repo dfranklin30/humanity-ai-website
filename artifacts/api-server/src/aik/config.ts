@@ -262,6 +262,8 @@ export const aikConfig = {
    *  Safety has already screened them); set AIK_CLASS_AUTO_APPROVE=false to hold
    *  every one for a facilitator click in the Review queue again. */
   classAutoApprove: env.AIK_CLASS_AUTO_APPROVE !== "false",
+  /** Robotics Lab 📸 Check my build: pictures a child may send for one build step. */
+  robotPhotoChecksPerStep: 12,
   /** Default guided-chat turns per child per session (Homework Help, Robotics Lab, "Ask the helper"). */
   defaultChatTurnLimit: 15,
   /** Turns of conversation history sent back to the model on each chat turn. */
