@@ -44,6 +44,7 @@ test("a robot with a LEGO SPIKE version prints its Word Blocks; one without leav
   assert.match(html, /LEGO SPIKE version \(SPIKE Prime, Word Blocks\)/);
   assert.match(html, /forever\n  if C is closer than 10 cm then/);
   assert.match(html, /Press the center button/);
+  assert.match(html, /href="https:\/\/spike\.legoeducation\.com\/"/);
   const plain = (await exportArtifact(row("robot", JSON.stringify({ name: "Snack Scout", parts: [], steps: [], code: "" })))).bytes.toString("utf8");
   assert.doesNotMatch(plain, /SPIKE/);
 });

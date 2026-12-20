@@ -159,6 +159,37 @@ export function ArtifactView(props: { artifact: Artifact; compact?: boolean; /**
 /** The LEGO SPIKE version of a robot plan (Robotics Lab). */
 type SpikePlan = { kit?: string; parts?: string[]; blocks?: string[]; note?: string };
 
+/** LEGO Education's SPIKE app (web), where Word Blocks programs are built and sent to the hub. */
+export const SPIKE_APP_URL = "https://spike.legoeducation.com/";
+
+/** Opens the SPIKE app in a new tab; the Studio stays open in this one. */
+export function SpikeAppLink({ label = "Open the LEGO SPIKE app" }: { label?: string }) {
+  return (
+    <a
+      href={SPIKE_APP_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex w-fit items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2 text-base font-extrabold text-amber-950 shadow-sm ring-2 ring-amber-500/40 hover:bg-amber-300"
+      data-testid="spike-app-link"
+    >
+      🧱 {label} <span aria-hidden>↗</span>
+    </a>
+  );
+}
+
+/** Robotics Lab, before a robot exists: how SPIKE fits in, and the way into the app. */
+export function SpikeLaunchCard() {
+  return (
+    <div className="rounded-3xl bg-amber-50 p-4 ring-2 ring-amber-200" data-testid="spike-launch-card">
+      <p className="text-sm font-black uppercase tracking-wide text-amber-700">🧱 Building with LEGO SPIKE?</p>
+      <p className="mt-1 text-sm text-slate-700">Every robot plan comes with a SPIKE version: the parts and the Word Blocks to drag in, in order. Open the SPIKE app in a new tab, start a Word Blocks project, and connect your hub.</p>
+      <div className="mt-3">
+        <SpikeAppLink />
+      </div>
+    </div>
+  );
+}
+
 /** Word Blocks are Scratch blocks: colour each line by the palette it comes from in the SPIKE app. */
 function spikeBlockColor(line: string): string {
   const t = line.trim().toLowerCase();
@@ -189,6 +220,9 @@ function SpikeBlocks({ spike }: { spike: SpikePlan }) {
         })}
       </div>
       {spike.note && <p className="mt-2 text-sm font-semibold text-amber-900">{spike.note}</p>}
+      <div className="mt-3">
+        <SpikeAppLink label="Build it in the LEGO SPIKE app" />
+      </div>
     </div>
   );
 }

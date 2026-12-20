@@ -58,7 +58,7 @@ import {
   type Role,
   type StudioConfig,
   type StudioRequest, hubExportZipUrl } from "./api";
-import { ArtifactView, BigButton, Card, ChangeBox, ForgeSteps, ModeForm, Notice, RequestStatus, Spinner, kindEmoji } from "./components";
+import { ArtifactView, BigButton, Card, ChangeBox, ForgeSteps, ModeForm, Notice, RequestStatus, SpikeAppLink, Spinner, kindEmoji } from "./components";
 import { MicButton } from "./ChoiceField";
 import { fLounge, fLoungeAdd, fLoungeRemove, type LoungeItem } from "./api";
 import { BASE } from "../content/program";
@@ -618,7 +618,7 @@ const STAFF_BLURB: Record<ModeId, string> = {
   prompt: "Prompt engineering as a form: who or what, where, mood. Shows the assembled prompt, and renders it when an image model is switched on. Good for posters and the Prompt Detective set.",
   quest: "A fact list, quiz or outline on a topic, with every claim flagged for checking. Good for Explorer supports and anything you will verify before it reaches a child.",
   video: "A three-shot storyboard, and a short clip when a video model is switched on. Good for promo pieces and Week 3 examples.",
-  robot: "A parts list, build steps, micro:bit starter code and a safety note. Good for Robotics Lab planning and the Inventor Quest path.",
+  robot: "A parts list, build steps, micro:bit starter code, a LEGO SPIKE version (kit, parts, Word Blocks) and a safety note. Good for Robotics Lab planning and the Inventor Quest path.",
   music: "Lyrics a child can sing on first hearing, plus a sound description for a music model. Listen to it yourself before you play it to a class. Good for the Week 3 club anthem.",
   homework: "Socratic tutoring: it asks questions and works step by step rather than handing over an answer. Good for testing what children will actually get back.",
   advanced: "Advanced Special Training: a one-page website (sandboxed HTML, hardened like a game) or a choose-your-own-adventure (pages and choices). The opt-in track a class can switch on for kids who have outgrown the themes; try it here first.",
@@ -1054,6 +1054,11 @@ function ToolRunner({ state, mode, onBack, start, onOpenTool }: { state: HubStat
             {TOOL_ICON[mode.id]} {mode.name}
           </h1>
           <p className="max-w-2xl text-sm text-slate-600">{STAFF_BLURB[mode.id] ?? mode.blurb}</p>
+          {mode.id === "robot" && (
+            <div className="mt-2">
+              <SpikeAppLink />
+            </div>
+          )}
         </div>
         <ToolDrawerButtons busy={busy} onOpen={setDrawer} />
       </div>
