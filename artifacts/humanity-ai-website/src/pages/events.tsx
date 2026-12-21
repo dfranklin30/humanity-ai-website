@@ -78,6 +78,8 @@ export default function Events() {
   const renderEvent = (event: Event, i: number, isPast: boolean) => {
     const eventDate = new Date(event.date + "T00:00:00");
     const isLumaRsvp = !!event.link && /^https?:\/\/(www\.)?(luma\.com|lu\.ma)\//.test(event.link);
+    // Riverside studio links are for joining live; after the event they lead nowhere useful.
+    const isRiversideStudio = !!event.link && /^https?:\/\/([\w-]+\.)?riverside\.(com|fm)\//.test(event.link);
     const recordingYouTubeId = event.recordingUrl ? youTubeId(event.recordingUrl) : null;
     const month = eventDate
       .toLocaleString("en-US", { month: "short" })
@@ -228,6 +230,17 @@ export default function Events() {
                   <Button className="gap-1.5" data-testid={`button-event-recording-${event.id}`}>
                     <PlayCircle className="h-4 w-4" />
                     Watch the Recording
+                  </Button>
+                </a>
+              )}
+              {/* After an event, its own page (a conference session, a Luma
+                  recap, a host's listing) is still worth a click. Riverside
+                  studio links only work for joining live, so they stay hidden. */}
+              {isPast && event.link && !isRiversideStudio && (
+                <a href={event.link} target="_blank" rel="noopener noreferrer">
+                  <Button variant="outline" className="gap-1.5" data-testid={`button-event-page-${event.id}`}>
+                    <ExternalLink className="h-4 w-4" />
+                    Event page
                   </Button>
                 </a>
               )}
