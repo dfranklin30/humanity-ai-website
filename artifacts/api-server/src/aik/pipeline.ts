@@ -13,6 +13,8 @@ import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
 import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, robotCoachPrompt, type ModeDef, type DeskTool, type DeskSubject, type RobotCoachRef, type RobotCoachStep } from "./modes";
 import { cleanSnapProgram, snapProgramText, verifySnapProgram } from "./snap";
+import { agentAnswerPrompt, agentPlanPrompt, agentText, cleanAgentSpec, cleanPlan, runTool, TOOL_TEXT, type AgentSpec, type AgentTurn } from "./agent";
+import { LINGO_TERMS } from "./modes";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
 import { sendCareAlert } from "./mail";
 import { forgeGame, refineJson, type ForgeStep } from "./forge";
@@ -397,6 +399,11 @@ export async function runRequest(requestId: number): Promise<void> {
       }
     }
 
+    // Agent Maker: the chat is with the child's own agent, which thinks out loud.
+    if (input.kind === "chat" && mode.id === "agent") {
+      await runAgentTurn(req, input.message, flags);
+      return;
+    }
     // Guided chat turns have their own, shorter path.
     if (input.kind === "chat") {
       await runChatTurn(req, mode, input.message, flags, takePhoto(req.id), { tool: input.tool, subject: input.subject }, input.coach, input.program);
@@ -1377,6 +1384,94 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
   await finish(req, { status: "done", message: clean, flags, resultArtifactId: convo.id });
 }
 
+/**
+ * One turn with a child's agent: the model plans and picks a tool, the tool
+ * runs here, the model answers with the result. The reply to the child is the
+ * whole thinking record as JSON (AgentTurn), which the Studio draws as the
+ * thinking panel. Every string in it is screened before it goes out.
+ */
+async function runAgentTurn(req: RequestRow, message: string, flags: Flag[]): Promise<void> {
+  const agent = req.project_artifact_id ? await store.getArtifact(req.project_artifact_id) : null;
+  if (!agent || agent.kind !== "agent" || agent.class_id !== req.class_id || (req.child_id !== null && agent.child_id !== req.child_id)) {
+    await finish(req, { status: "failed", message: "Pick one of your own agents to talk to.", flags });
+    return;
+  }
+  let spec: AgentSpec;
+  try {
+    spec = JSON.parse(agent.content);
+  } catch {
+    await finish(req, { status: "failed", message: KID_MESSAGES.failed, flags });
+    return;
+  }
+  spec.memory = Array.isArray(spec.memory) ? spec.memory : [];
+  let convo = await store.findChatArtifact(req.class_id, req.child_id, `${spec.name} (agent ${agent.id}) chat`);
+  let transcript: Transcript = { mode: "agent", turns: [] };
+  if (convo) {
+    try {
+      transcript = JSON.parse(convo.content);
+    } catch {
+      transcript = { mode: "agent", turns: [] };
+    }
+  }
+  // The agent's past answers go back as plain text, not the thinking record.
+  const history: ChatTurn[] = transcript.turns.slice(-aikConfig.chatHistoryTurns).map((t) => ({ role: t.role, content: t.role === "assistant" ? sayOf(t.text) : t.text }));
+  const turns: ChatTurn[] = [...history, { role: "user", content: message }];
+  while (turns.length && turns[0].role !== "user") turns.shift();
+
+  let turn: AgentTurn;
+  try {
+    const planRaw = await completeText({ system: agentPlanPrompt(spec), turns, maxTokens: 500, temperature: 0.5, tier: "fast", mockKind: "agentplan" });
+    if (isRedirect(planRaw)) {
+      await finish(req, { status: "blocked", message: KID_MESSAGES.redirect, flags: [...flags, { layer: "output", category: "redirect" }] });
+      return;
+    }
+    const plan = cleanPlan(extractJson<unknown>(planRaw));
+    if (!plan) throw new Error("bad plan json");
+    let tool: AgentTurn["tool"] = null;
+    let learned: string | undefined;
+    let say = plan.say;
+    if (plan.tool && spec.tools.includes(plan.tool.id)) {
+      const result = runTool(spec, plan.tool.id, plan.tool.input);
+      learned = result.learned;
+      tool = { id: plan.tool.id, name: `${TOOL_TEXT[plan.tool.id].emoji} ${TOOL_TEXT[plan.tool.id].name}`, input: plan.tool.input, output: result.output };
+      const answerRaw = await completeText({ system: agentPlanPrompt(spec) + "\n\n" + agentAnswerPrompt(spec, tool), turns, maxTokens: 300, temperature: 0.5, tier: "fast", mockKind: "agentsay" });
+      const ans = extractJson<{ say?: string }>(answerRaw);
+      say = String(ans?.say ?? "").trim() || `${tool.output}`;
+    }
+    if (!say) say = "Hmm, I lost my train of thought. Ask me again?";
+    turn = { agent: true, goal: plan.goal || "Help with what you asked", plan: plan.plan.length ? plan.plan : ["Read the message", "Answer in character"], tool, say: stripLinks(say).slice(0, 600), ...(learned ? { learned } : {}) };
+  } catch (err) {
+    logger.warn({ err, requestId: req.id }, "[aik] agent turn failed");
+    await finish(req, { status: "failed", message: KID_MESSAGES.unavailable, flags });
+    return;
+  }
+  const out = await screenOutputText([turn.goal, ...turn.plan, turn.tool?.output ?? "", turn.say].join("\n"));
+  if (!out.ok) {
+    await finish(req, { status: "blocked", message: out.kidMessage, flags: [...flags, ...out.flags] });
+    return;
+  }
+  // Something remembered changes the agent itself.
+  if (turn.learned) await store.updateArtifactContent(agent.id, JSON.stringify(spec), agent.summary);
+  const now = new Date().toISOString();
+  const record = JSON.stringify(turn);
+  transcript.turns.push({ role: "user", text: message, at: now }, { role: "assistant", text: record, at: now });
+  const content = JSON.stringify(transcript);
+  const summary = turn.say.slice(0, 120);
+  if (convo) await store.updateArtifactContent(convo.id, content, summary);
+  else convo = await store.createArtifact({ classId: req.class_id, childId: req.child_id, kind: "chat", title: `${spec.name} (agent ${agent.id}) chat`, content, mime: "application/json", summary, approved: true, parentArtifactId: agent.id });
+  await finish(req, { status: "done", message: record, flags, resultArtifactId: convo.id });
+}
+
+/** The spoken part of a stored agent turn (older turns may be plain text). */
+function sayOf(text: string): string {
+  try {
+    const j = JSON.parse(text);
+    return typeof j?.say === "string" ? j.say : text;
+  } catch {
+    return text;
+  }
+}
+
 type NewArtifact = {
   kind: store.ArtifactKind;
   title: string;
@@ -1483,6 +1578,56 @@ async function buildArtifact(
       ok: true,
       artifact: { kind: "blocks", title: program.title, content: JSON.stringify(program), mime: "application/json", summary: program.about || `${blockCount} blocks`, approved: true, kidNote: [program.levels.length ? `${program.levels.length} levels to beat.` : program.challenge ? `Try next: ${program.challenge}` : "", repairs.length ? `(The helper ${repairs.join(", and ")}.)` : ""].filter(Boolean).join(" ") || undefined },
     };
+  }
+
+  /* ---- Lingo: an AI word, shown by the child's hero ------------------- */
+  if (modeId === "lingo") {
+    const j = extractJson<{ term?: string; title?: string; kidDefinition?: string; pages?: { text?: string; scene?: string }[]; realExample?: string; check?: { q?: string; options?: string[]; answer?: number; why?: string }[]; tryIt?: string }>(raw);
+    if (!j || !Array.isArray(j.pages) || j.pages.length < 3) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+    const wanted = input.kind === "create" ? input.values.term : current ? safeTerm(current.content) : "";
+    const term = Object.keys(LINGO_TERMS).includes(String(j.term)) ? String(j.term) : wanted && Object.keys(LINGO_TERMS).includes(wanted) ? wanted : "agent";
+    const pages = j.pages.slice(0, 6).map((pg) => ({ text: stripLinks(String(pg.text ?? "").slice(0, 320)), scene: stripLinks(String(pg.scene ?? "").slice(0, 120)) })).filter((pg) => pg.text);
+    const check = (Array.isArray(j.check) ? j.check : [])
+      .map((c) => {
+        const options = (Array.isArray(c.options) ? c.options : []).map((o) => stripLinks(String(o).slice(0, 90))).filter(Boolean).slice(0, 3);
+        const answer = Math.max(0, Math.min(options.length - 1, Math.round(Number(c.answer) || 0)));
+        return options.length === 3 && c.q ? { q: stripLinks(String(c.q).slice(0, 160)), options, answer, why: stripLinks(String(c.why ?? "").slice(0, 160)) } : null;
+      })
+      .filter((c): c is NonNullable<typeof c> => Boolean(c))
+      .slice(0, 3);
+    const lingo = {
+      term,
+      meaning: LINGO_TERMS[term],
+      title: stripLinks(String(j.title ?? `${term}, explained`).slice(0, 60)),
+      kidDefinition: stripLinks(String(j.kidDefinition ?? LINGO_TERMS[term]).slice(0, 160)),
+      pages,
+      realExample: stripLinks(String(j.realExample ?? "").slice(0, 200)),
+      check,
+      tryIt: stripLinks(String(j.tryIt ?? "").slice(0, 160)),
+    };
+    const out = await screenOutputText([lingo.title, lingo.kidDefinition, ...pages.map((pg) => pg.text), lingo.realExample, ...check.flatMap((c) => [c.q, ...c.options, c.why]), lingo.tryIt].join("\n"));
+    if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
+    return { ok: true, artifact: { kind: "lingo", title: lingo.title, content: JSON.stringify(lingo), mime: "application/json", summary: `${term}: ${lingo.kidDefinition}`.slice(0, 160), approved: true, kidNote: check.length ? "Read it, then try the check at the end!" : undefined } };
+  }
+
+  /* ---- Agent Maker: the agent's card, notebook and behaviour tests ------ */
+  if (modeId === "agent") {
+    const j = extractJson<unknown>(raw);
+    const values = input.kind === "create" ? input.values : current ? safeSpecValues(current.content) : {};
+    const spec = j ? cleanAgentSpec(j, values) : null;
+    if (!spec) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+    // An edit keeps what the child taught the agent.
+    if (current?.kind === "agent") {
+      try {
+        const prev = JSON.parse(current.content) as AgentSpec;
+        spec.memory = Array.isArray(prev.memory) ? prev.memory : [];
+      } catch {
+        /* a fresh notebook */
+      }
+    }
+    const out = await screenOutputText(agentText(spec));
+    if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
+    return { ok: true, artifact: { kind: "agent", title: spec.name, content: JSON.stringify(spec), mime: "application/json", summary: spec.job.slice(0, 120), approved: true, kidNote: "Say hello to your agent, then run its tests before you launch it." } };
   }
 
   if (modeId === "quest") {
@@ -1643,5 +1788,26 @@ async function buildArtifact(
         kidNote: tip || "Here's your picture description! The drawing didn't come out this time \u2014 your facilitator can draw it, or try again later.",
       },
     };
+  }
+}
+
+
+function safeTerm(content: string): string {
+  try {
+    return String(JSON.parse(content)?.term ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/** The form values an existing agent was made from, so an edit keeps its name and tool. */
+function safeSpecValues(content: string): Record<string, string> {
+  try {
+    const j = JSON.parse(content);
+    const toolId = Array.isArray(j?.tools) ? j.tools.find((t: string) => !["lookup", "remember"].includes(t)) : undefined;
+    const labels: Record<string, string> = { math: "do maths", time: "tell the time and date", dice: "roll dice", lookup: "look things up in its notebook", remember: "remember things I tell it" };
+    return { name: String(j?.name ?? ""), job: String(j?.job ?? ""), personality: String(j?.personality ?? ""), rule: String(j?.rule ?? ""), tool: labels[String(toolId)] ?? "roll dice" };
+  } catch {
+    return {};
   }
 }

@@ -8,7 +8,7 @@ import type { ReactElement } from "react";
  * so a child learns "green is the game room" without reading anything.
  */
 
-export type RoomId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "lounge" | "arcade" | "portfolio" | "hub" | "gallery" | "advanced";
+export type RoomId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "lingo" | "agent" | "lounge" | "arcade" | "portfolio" | "hub" | "gallery" | "advanced";
 
 export const ROOM_THEME: Record<RoomId, { accent: string; tile: string; ring: string; name: string }> = {
   game: { accent: "#16a34a", tile: "#dcfce7", ring: "ring-green-200", name: "Game Maker" },
@@ -21,6 +21,8 @@ export const ROOM_THEME: Record<RoomId, { accent: string; tile: string; ring: st
   robot: { accent: "#475569", tile: "#e2e8f0", ring: "ring-slate-300", name: "Robotics Lab" },
   homework: { accent: "#2563eb", tile: "#dbeafe", ring: "ring-blue-200", name: "Study Desk" },
   language: { accent: "#059669", tile: "#d1fae5", ring: "ring-emerald-200", name: "Language Passport" },
+  lingo: { accent: "#4f46e5", tile: "#e0e7ff", ring: "ring-indigo-200", name: "Lingo" },
+  agent: { accent: "#c026d3", tile: "#fae8ff", ring: "ring-fuchsia-200", name: "Agent Maker" },
   lounge: { accent: "#0d9488", tile: "#ccfbf1", ring: "ring-teal-200", name: "Screen Time Lounge" },
   arcade: { accent: "#ca8a04", tile: "#fef9c3", ring: "ring-yellow-200", name: "Arcade" },
   portfolio: { accent: "#9333ea", tile: "#f3e8ff", ring: "ring-purple-200", name: "My stuff" },
@@ -51,6 +53,30 @@ function Blocks() {
       <path {...S} d="M12 30h40" opacity=".6" />
       <circle cx="24" cy="22" r="2.5" fill="currentColor" />
       <circle cx="30" cy="46" r="2.5" fill="currentColor" />
+    </g>
+  );
+}
+function Lingo() {
+  // A speech bubble with a lightbulb: a word, explained.
+  return (
+    <g>
+      <path d="M12 14h40a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H30l-10 10v-10h-8a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z" fill="currentColor" opacity=".18" />
+      <path {...S} d="M12 14h40a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H30l-10 10v-10h-8a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z" />
+      <path {...S} d="M32 22a7 7 0 0 1 4 12.7V38h-8v-3.3A7 7 0 0 1 32 22zM29 42h6" />
+    </g>
+  );
+}
+function Agent() {
+  // A robot face with a magnifying glass: it thinks, then it looks things up.
+  return (
+    <g>
+      <rect x="10" y="16" width="36" height="32" rx="8" fill="currentColor" opacity=".18" />
+      <rect {...S} x="10" y="16" width="36" height="32" rx="8" />
+      <circle cx="22" cy="30" r="3" fill="currentColor" />
+      <circle cx="34" cy="30" r="3" fill="currentColor" />
+      <path {...S} d="M20 40h16M28 16v-6" />
+      <circle {...S} cx="48" cy="44" r="7" />
+      <path {...S} d="M53 49l7 7" />
     </g>
   );
 }
@@ -211,7 +237,7 @@ function Advanced() {
   );
 }
 
-const DRAW: Record<RoomId, () => ReactElement> = { game: Game, blocks: Blocks, story: Story, prompt: Prompt, music: Music, quest: Quest, video: Video, robot: Robot, homework: Homework, language: Language, lounge: Lounge, arcade: Arcade, portfolio: Portfolio, hub: Hub, gallery: Gallery, advanced: Advanced };
+const DRAW: Record<RoomId, () => ReactElement> = { game: Game, blocks: Blocks, lingo: Lingo, agent: Agent, story: Story, prompt: Prompt, music: Music, quest: Quest, video: Video, robot: Robot, homework: Homework, language: Language, lounge: Lounge, arcade: Arcade, portfolio: Portfolio, hub: Hub, gallery: Gallery, advanced: Advanced };
 
 /** A sticker: the icon on its pastel tile, in the room's colour. */
 export function RoomIcon({ id, size = 56, tile = true, className = "" }: { id: RoomId; size?: number; tile?: boolean; className?: string }) {

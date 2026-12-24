@@ -157,6 +157,27 @@ export async function exportArtifact(a: ArtifactRow, audience: ExportAudience = 
         return { name: `${base} - sheet.html`, mime: "text/html; charset=utf-8", bytes: sheet(q.title ?? a.title, body, "Quest Helper · student sheet") };
       }
 
+      case "lingo": {
+        const l = parse<{ term?: string; title?: string; kidDefinition?: string; pages?: { text: string }[]; realExample?: string; check?: { q: string; options: string[]; answer: number; why: string }[]; tryIt?: string }>(a.content) ?? {};
+        const body =
+          `<p class="note">AI word: <b>${esc(l.term ?? "")}</b> — ${esc(l.kidDefinition ?? "")}</p>` +
+          `<ol>${(l.pages ?? []).map((p) => `<li><p class="q">${esc(p.text)}</p></li>`).join("")}</ol>` +
+          (l.realExample ? `<p class="note">In real life: ${esc(l.realExample)}</p>` : "") +
+          (l.check?.length ? `<h2>Check</h2><ol>${l.check.map((c) => `<li><p class="q">${esc(c.q)}</p><p>${c.options.map((o, i) => `${i === c.answer ? "✅" : "▫️"} ${esc(o)}`).join("<br>")}</p><p class="a">${esc(c.why)}</p></li>`).join("")}</ol>` : "") +
+          (l.tryIt ? `<p class="note">Try it: ${esc(l.tryIt)}</p>` : "");
+        return { name: `${base} - lingo.html`, mime: "text/html; charset=utf-8", bytes: sheet(l.title ?? a.title, body, "Lingo · AI word") };
+      }
+
+      case "agent": {
+        const ag = parse<{ name?: string; job?: string; personality?: string; rule?: string; tools?: string[]; notebook?: string[]; memory?: string[]; tryAsking?: string[]; tests?: { ask: string; should: string }[] }>(a.content) ?? {};
+        const body =
+          `<p>${esc(ag.job ?? "")}</p><p class="note">Personality: ${esc(ag.personality ?? "")} · Rule: ${esc(ag.rule ?? "")} · Tools: ${(ag.tools ?? []).map(esc).join(", ")}</p>` +
+          `<h2>Notebook</h2><ul>${[...(ag.notebook ?? []), ...(ag.memory ?? [])].map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` +
+          (ag.tests?.length ? `<h2>Behaviour tests</h2><ol>${ag.tests.map((t) => `<li><p class="q">${esc(t.ask)}</p><p class="a">Should: ${esc(t.should)}</p></li>`).join("")}</ol>` : "") +
+          (ag.tryAsking?.length ? `<h2>Try asking</h2><ul>${ag.tryAsking.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "");
+        return { name: `${base} - agent.html`, mime: "text/html; charset=utf-8", bytes: sheet(ag.name ?? a.title, body, "Agent Maker · agent card") };
+      }
+
       case "blocks": {
         const p = cleanSnapProgram(parse<unknown>(a.content), a.title);
         if (!p) return textFile(a, base);

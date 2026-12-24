@@ -9,6 +9,7 @@ import { childSaveLab, hubSaveLab, getArtifact, mediaSrc, downloadUrl, bookPdfUr
 import { SiteView, AdventureView } from "./AdvancedViews";
 import { RobotMissionView, RobotViewContext } from "./RobotMission";
 import { BlocksStudio } from "./blocks/BlocksStudio";
+import { AgentView, LingoView } from "./LingoAgent";
 import { withGameControls } from "./gameControls";
 
 /* ------------------------------------------------------------------ *
@@ -259,6 +260,9 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
         )}
       </div>
     );
+
+  if (artifact.kind === "lingo") return <LingoView artifact={artifact} compact={compact} />;
+  if (artifact.kind === "agent") return <AgentView artifact={artifact} compact={compact} />;
 
   // Code Blocks: the child's own program opens in the editor; anyone else's runs on a stage.
   if (artifact.kind === "blocks") return <BlocksArtifact artifact={artifact} compact={compact} />;
@@ -598,7 +602,7 @@ export function ArtifactLoader({ id, compact }: { id: number; compact?: boolean 
 }
 
 export function kindEmoji(kind: ArtifactMeta["kind"]): string {
-  return { game: "🎮", blocks: "🧩", story: "📚", image: "🎨", quest: "🧭", video: "🎬", robot: "🤖", chat: "💬", audio: "🎵", hero: "🦸", site: "🌐", adventure: "🗺️" }[kind] ?? "✨";
+  return { game: "🎮", blocks: "🧩", story: "📚", image: "🎨", quest: "🧭", video: "🎬", robot: "🤖", chat: "💬", audio: "🎵", hero: "🦸", site: "🌐", adventure: "🗺️", lingo: "🗣️", agent: "🕵️" }[kind] ?? "✨";
 }
 
 /* ------------------------------------------------------------------ *

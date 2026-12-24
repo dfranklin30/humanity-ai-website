@@ -5,7 +5,7 @@
 
 /** `choices`: pick one (enforced). `ideas`: tappable suggestions for a free-text box; typing anything is still fine. */
 export type FieldDef = { key: string; label: string; hint: string; required?: boolean; choices?: string[]; ideas?: string[]; maxChars?: number };
-export type ModeId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "advanced";
+export type ModeId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "lingo" | "agent" | "advanced";
 export type ModeDef = {
   id: ModeId;
   name: string;
@@ -80,7 +80,7 @@ export type ArtifactMeta = {
   id: number;
   classId: number;
   childId: number | null;
-  kind: "game" | "blocks" | "story" | "image" | "quest" | "video" | "robot" | "chat" | "audio" | "hero" | "site" | "adventure";
+  kind: "game" | "blocks" | "story" | "image" | "quest" | "video" | "robot" | "chat" | "audio" | "hero" | "site" | "adventure" | "lingo" | "agent";
   title: string;
   mime: string;
   summary: string | null;

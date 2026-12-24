@@ -722,7 +722,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                         {kindEmoji(project.kind)} {project.title} <span className="text-sm font-semibold text-slate-500">v{project.version ?? 1}</span>
                       </h3>
                       <div className="flex gap-2">
-                        {config.ttsReady && ["story", "quest", "robot"].includes(project.kind) && <SpeakButton artifactId={project.id} />}
+                        {config.ttsReady && ["story", "quest", "robot", "lingo"].includes(project.kind) && <SpeakButton artifactId={project.id} />}
                         {!me.class.locked && (
                           <BigButton variant="secondary" onClick={() => setTab("remix")}>
                             🔁 Remix it
@@ -878,6 +878,8 @@ const MAKES: Partial<Record<ModeId, string>> = {
   video: "🎬 You make: a short movie",
   robot: "🤖 You make: a LEGO robot you build and code",
   homework: "📝 You get: help that teaches, not answers",
+  lingo: "🗣️ You learn: one AI word, told by your hero",
+  agent: "🕵️ You make: an AI agent you train, test and launch",
   advanced: "🧪 You make: a website or an adventure",
 };
 
