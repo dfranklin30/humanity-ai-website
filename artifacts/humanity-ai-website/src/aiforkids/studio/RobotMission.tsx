@@ -16,9 +16,10 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../components/ui";
-import { ApiError, childRobotCheck, childRobotProgress, childRobotStep, fRobotProgress, ROBOT_KIT_LABEL, type BuildCheck, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
+import { ApiError, childRobotCheck, childRobotProgress, childRobotStep, childSaveLab, fRobotProgress, ROBOT_KIT_LABEL, type BuildCheck, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
 import { BigButton, Notice, SPIKE_APP_URL, spikeBlockColor } from "./components";
 import { SpikeCodeLab } from "./spike/SpikeCodeLab";
+import { HubLiveView, PortCheck } from "./spike/HubLive";
 
 export type RobotViewContextValue = {
   audience: "kid" | "staff";
@@ -258,7 +259,7 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
 
       {showLab && (
         <div className="rounded-3xl bg-amber-50/60 p-3 ring-2 ring-amber-200" data-testid="mission-code-lab">
-          <SpikeCodeLab artifactId={artifactId} title={plan.name ?? "My robot"} kit={plan.kit ?? "spike_prime"} defaultTab={finished || steps[at]?.phase === "test" ? "hub" : "sim"} />
+          <SpikeCodeLab artifactId={artifactId} title={plan.name ?? "My robot"} kit={plan.kit ?? "spike_prime"} defaultTab={finished || steps[at]?.phase === "test" ? "hub" : "sim"} initial={plan.lab ?? null} save={(b) => childSaveLab(artifactId, b)} />
         </div>
       )}
 
@@ -328,6 +329,8 @@ function StepCard({
           <p className="mt-2 text-xl font-extrabold leading-snug text-slate-900">{step.do}</p>
           {step.why && <p className="mt-1 text-sm text-slate-600">Why: {step.why}</p>}
           {step.check && <p className="mt-3 rounded-2xl bg-white px-3 py-2 text-base font-bold text-slate-800 ring-1 ring-amber-200">👀 Check: {step.check}</p>}
+          {/* With the hub connected (Code Lab → Hub tab), a step that names a port checks itself against the real robot. */}
+          <PortCheck stepText={`${step.do} ${step.check ?? ""}`} />
           <PhotoCheck artifactId={artifactId} stepId={step.id} />
         </>
       )}
@@ -365,6 +368,7 @@ function StepCard({
       {step.phase === "test" && (
         <>
           <p className="mt-2 text-xl font-extrabold leading-snug text-slate-900">{step.do}</p>
+          <HubLiveView compact />
           {step.expect && <p className="mt-1 text-base font-semibold text-emerald-800">It should: {step.expect}</p>}
           <p className="mt-3 text-sm font-bold text-slate-700">What happened?</p>
           <div className="mt-1 flex flex-wrap gap-2">

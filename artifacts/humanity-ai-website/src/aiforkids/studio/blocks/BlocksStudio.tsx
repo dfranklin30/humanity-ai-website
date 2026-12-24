@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cx } from "../../components/ui";
 import { BigButton, Notice } from "../components";
 import type { Blockly, Workspace } from "./defs";
-import { askHelper, setProgramReader } from "./programContext";
+import { askHelper, setProgramReader, type LabSaver } from "./programContext";
 import { passesCheck, SNAP_BACKDROPS, SNAP_SPRITES, parseSnapProgram, snapProgramLines, type SnapBackdrop, type SnapProgram } from "./snap";
 import { STAGE_H, STAGE_W, Stage } from "./stage";
 
@@ -85,11 +85,11 @@ export function loadQuietly(B: Blockly, ws: Workspace, load: () => void) {
 
 const BACKDROP_LABEL: Record<SnapBackdrop, string> = { plain: "⬜ Plain", grass: "🌳 Grass", space: "🌌 Space", ocean: "🌊 Ocean", night: "🌙 Night", city: "🏙️ City", candy: "🍬 Candy" };
 
-export function BlocksStudio({ artifactId, content, title, interactive, compact }: { artifactId: number; content: string; title: string; interactive: boolean; compact?: boolean }) {
+export function BlocksStudio({ artifactId, content, title, interactive, compact, save }: { artifactId: number; content: string; title: string; interactive: boolean; compact?: boolean; save?: LabSaver }) {
   const program = parseSnapProgram(content);
   if (!program) return <Notice>This program didn't load. Try making it again!</Notice>;
   if (compact || !interactive) return <StagePlayer program={program} title={title} />;
-  return <Editor artifactId={artifactId} program={program} title={title} />;
+  return <Editor artifactId={artifactId} program={program} title={title} save={save} />;
 }
 
 /* ------------------------------------------------------------------ *
@@ -170,6 +170,7 @@ function StagePlayer({ program, title }: { program: SnapProgram; title: string }
   const [running, setRunning] = useState(false);
   const [ready, setReady] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [how, setHow] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -203,6 +204,7 @@ function StagePlayer({ program, title }: { program: SnapProgram; title: string }
         {program.sprite} {program.about || title}
       </p>
       {error && <Notice>{error}</Notice>}
+      {how && <Notice tone="info">This one doesn't start with the flag — {how.replace(/!$/, "")} on the stage.</Notice>}
       <StageBox
         stageRef={stageRef}
         sprite={program.sprite}
@@ -212,6 +214,7 @@ function StagePlayer({ program, title }: { program: SnapProgram; title: string }
         onGo={() => {
           stageRef.current?.reset(program.sprite, program.backdrop);
           stageRef.current?.start();
+          setHow(stageRef.current && !stageRef.current.events().includes("start") ? stageRef.current.startHint() : null);
         }}
         onStop={() => stageRef.current?.stopAll()}
         onReset={() => stageRef.current?.reset(program.sprite, program.backdrop)}
@@ -250,12 +253,14 @@ function Confetti({ burst }: { burst: number }) {
  * The child's own program: lesson + editor + stage
  * ------------------------------------------------------------------ */
 
-function Editor({ artifactId, program, title }: { artifactId: number; program: SnapProgram; title: string }) {
+function Editor({ artifactId, program, title, save }: { artifactId: number; program: SnapProgram; title: string; save?: LabSaver }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<import("blockly").WorkspaceSvg | null>(null);
   const modsRef = useRef<Mods | null>(null);
   const stageRef = useRef<Stage | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const serverTimer = useRef<number | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const lastSelected = useRef<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [running, setRunning] = useState(false);
@@ -294,7 +299,20 @@ function Editor({ artifactId, program, title }: { artifactId: number; program: S
     if (!m || !ws) return;
     writeSaved(artifactId, { state: m.B.serialization.workspaces.save(ws), sprite: spriteRef.current, backdrop: backdropRef.current, at: Date.now(), passed: passedRef.current, more: moreRef.current });
     setEdited(true);
-  }, [artifactId]);
+    // And to the server, a little later, so the program follows the child to another device and the Hub plays their version.
+    if (save) {
+      if (serverTimer.current) window.clearTimeout(serverTimer.current);
+      serverTimer.current = window.setTimeout(() => {
+        const p = currentSnap();
+        if (!p) return;
+        setSaveState("saving");
+        save({ program: p })
+          .then(() => setSaveState("saved"))
+          .catch(() => setSaveState("failed"));
+      }, 1500);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifactId, save]);
 
   // Level checks run against the blocks on screen after every change.
   const checkLevels = useCallback(() => {
@@ -400,6 +418,14 @@ function Editor({ artifactId, program, title }: { artifactId: number; program: S
         onResize = () => m.B.svgResize(ws!);
         window.addEventListener("resize", onResize);
         setStatus("ready");
+        // Levels already done in this program (on another device, say) light up without a fanfare.
+        const p = m.defs.stateToSnap(ws, { title: "", sprite: "", backdrop: "plain", challenge: "", about: "", levels: program.levels });
+        let n = passedRef.current;
+        while (n < levels.length && passesCheck(p.scripts, levels[n].check)) n++;
+        if (n !== passedRef.current) {
+          passedRef.current = n;
+          setPassed(n);
+        }
       })
       .catch((err) => {
         console.warn("[blocks] editor failed", err);
@@ -409,6 +435,7 @@ function Editor({ artifactId, program, title }: { artifactId: number; program: S
       alive = false;
       if (onResize) window.removeEventListener("resize", onResize);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      if (serverTimer.current) window.clearTimeout(serverTimer.current);
       ws?.dispose();
       wsRef.current = null;
     };
@@ -460,8 +487,11 @@ function Editor({ artifactId, program, title }: { artifactId: number; program: S
       const code = generate(m, ws);
       st.reset(sprite, backdrop);
       st.load(code);
-      if (!ws.getTopBlocks(false).some((b) => b.type === "snap_when_flag")) setProblem("Nothing happens on 🏁 yet. Open Events (yellow) and tap “when 🏁 clicked”, then put your blocks under it.");
       st.start();
+      if (!st.events().includes("start")) {
+        const hint = st.startHint();
+        setProblem(hint && hint !== "No blocks yet!" ? `This program doesn't start with the flag: ${hint.replace(/!$/, "")} on the stage. Want it to start on 🏁? Open Events (yellow) and tap “when 🏁 clicked”.` : "Nothing happens on 🏁 yet. Open Events (yellow) and tap “when 🏁 clicked”, then put your blocks under it.");
+      }
       st.focus();
     } catch (err) {
       console.warn("[blocks] run failed", err);
@@ -628,7 +658,7 @@ function Editor({ artifactId, program, title }: { artifactId: number; program: S
         {status === "error" && <div className="absolute inset-0 flex items-center justify-center bg-white/90 p-4 text-center text-sm font-bold text-rose-700">The block editor didn't load. Check your connection, then open the program again.</div>}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        {edited && <span className="font-semibold text-slate-600">✏️ Your version is saved on this device.</span>}
+        {edited && <span className="font-semibold text-slate-600">{saveState === "saving" ? "💾 Saving…" : saveState === "failed" ? "⚠️ Saved on this device only (couldn't reach the Studio)" : saveState === "saved" ? "✅ Saved to your Studio" : "✏️ Your version is saved on this device."}</span>}
         {edited && (
           <button type="button" onClick={startOver} className="font-bold text-violet-700 underline underline-offset-2">
             Start over

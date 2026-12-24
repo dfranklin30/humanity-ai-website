@@ -722,6 +722,7 @@ export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean; robot
 ${SNAP_FORMAT_PROMPT}
 RULES FOR A GOOD STARTER PROGRAM:
 - 1 to 4 scripts, 3 to 14 blocks each, 25 blocks in all at most. A child should be able to read the whole thing on one screen.
+- ALWAYS include a "start" script: it is what the green flag runs, and a program with no start script looks broken when the child presses Go. When the real action happens on a click or a key, the start script still sets the scene (go to the middle, show, say "Click me!" or "Press space!") so the child learns how to begin.
 - "it runs by itself" → a "start" script with a forever or repeat loop. "arrow keys" → one script per arrow (key:up/down/left/right) that moves the sprite 10–20 steps or changes x/y. "the space bar" → a key:space script. "clicking it" → a "click" script.
 - Anything that loops forever must contain a bounce, a wait, or a small move so the sprite stays on the stage and the loop is visible.
 - Put one "say" with a friendly line in a sensible place; keep text under 25 characters.

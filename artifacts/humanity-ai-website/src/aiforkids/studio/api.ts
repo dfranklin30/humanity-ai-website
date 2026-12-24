@@ -184,6 +184,8 @@ export type RobotPlan = {
   note?: string;
   spike?: { kit?: string; parts?: string[]; blocks?: string[]; note?: string };
   mission?: Mission;
+  /** The child's Code Lab workspace (Blockly state), saved with the robot. */
+  lab?: { state: unknown; at: number };
 };
 export type StepProgress = { done: boolean; hints: number; revealed: boolean; stuck: boolean; photoChecks: number; lastCheck: string };
 export type RobotProgress = { steps: Record<string, StepProgress>; total: number };
@@ -335,6 +337,9 @@ export const childGuideHear = (text: string) => call<{ room: "arcade" | "lounge"
 export const childRequest = (id: number) => call<{ request: StudioRequest }>("GET", `/child/requests/${id}`);
 export const childArcade = () => call<{ items: ArtifactMeta[] }>("GET", "/child/arcade");
 /** The Hub: games on the Arcade shelf, everything else in the Gallery; across the club's classes when the facilitator allows it. */
+/** Saves a child's own block program (kind "blocks": the program itself) or Code Lab workspace (kind "robot": under "lab"). */
+export const childSaveLab = (artifactId: number, body: { program?: unknown; state?: unknown }) => call<{ ok: true }>("PUT", `/child/artifacts/${artifactId}/lab`, body);
+export const hubSaveLab = (artifactId: number, body: { program?: unknown; state?: unknown }) => call<{ ok: true }>("PUT", `/hub/artifacts/${artifactId}/lab`, body);
 export const childHub = () => call<{ arcade: ArtifactMeta[]; gallery: ArtifactMeta[]; acrossClasses: boolean }>("GET", "/child/hub");
 /** A guardrail door after a held or blocked order. "reword" may bring back a screened, kid-safe rewording of the order to start from. */
 export type Door = "reword" | "lounge" | "advanced";

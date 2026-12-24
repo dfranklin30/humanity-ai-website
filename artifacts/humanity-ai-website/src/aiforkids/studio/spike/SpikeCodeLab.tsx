@@ -14,9 +14,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cx } from "../../components/ui";
 import { ROBOT_KIT_LABEL, type RobotKit } from "../api";
 import { Notice, SPIKE_APP_URL } from "../components";
-import { setProgramReader } from "../blocks/programContext";
+import { setProgramReader, type LabSaver } from "../blocks/programContext";
 import { BLOCKLY_MEDIA, loadQuietly } from "../blocks/BlocksStudio";
-import { bluetoothAvailable, SpikeHub, type HubStatus } from "./ble";
+import { bluetoothAvailable } from "./ble";
+import { clearHubConsole, getHub } from "./hubStore";
+import { HubLiveView, useHub } from "./HubLive";
 import { ARENA_H, ARENA_W, RobotSim } from "./sim";
 
 type Mods = { B: typeof import("blockly"); defs: typeof import("./defs") };
@@ -33,10 +35,14 @@ function loadMods(): Promise<Mods> {
 }
 
 const saveKey = (id: number) => `aik-spike-${id}`;
-function readSaved(id: number): unknown {
+type SavedLab = { state: unknown; at: number };
+function readSaved(id: number): SavedLab | null {
   try {
     const raw = localStorage.getItem(saveKey(id));
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    // Older saves were the bare Blockly state.
+    return j && typeof j === "object" && "state" in j && "at" in j ? (j as SavedLab) : { state: j, at: 0 };
   } catch {
     return null;
   }
@@ -44,11 +50,13 @@ function readSaved(id: number): unknown {
 
 type Tab = "sim" | "hub" | "python";
 
-export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { artifactId: number; title: string; kit: RobotKit; defaultTab?: Tab }) {
+export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim", initial, save }: { artifactId: number; title: string; kit: RobotKit; defaultTab?: Tab; /** The workspace saved with the robot on the server, if any. */ initial?: SavedLab | null; save?: LabSaver }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<import("blockly").WorkspaceSvg | null>(null);
   const modsRef = useRef<Mods | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const serverTimer = useRef<number | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [tab, setTab] = useState<Tab>(defaultTab);
   const [python, setPython] = useState("");
@@ -89,10 +97,12 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
           grid: { spacing: 24, length: 2, colour: "#fde68a", snap: false },
         });
         wsRef.current = ws;
-        const saved = readSaved(artifactId);
+        // The newest of: the workspace saved with the robot (another device) and the one on this device.
+        const local = readSaved(artifactId);
+        const saved = initial && (!local || initial.at >= local.at) ? initial : local;
         loadQuietly(m.B as never, ws, () => {
           try {
-            m.B.serialization.workspaces.load((saved as never) ?? (m.defs.starterState() as never), ws!);
+            m.B.serialization.workspaces.load((saved?.state as never) ?? (m.defs.starterState() as never), ws!);
           } catch {
             m.B.serialization.workspaces.load(m.defs.starterState() as never, ws!);
           }
@@ -101,12 +111,23 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
           if (e.isUiEvent || !ws) return;
           if (saveTimer.current) window.clearTimeout(saveTimer.current);
           saveTimer.current = window.setTimeout(() => {
+            const state = m.B.serialization.workspaces.save(ws!);
+            const at = Date.now();
             try {
-              localStorage.setItem(saveKey(artifactId), JSON.stringify(m.B.serialization.workspaces.save(ws!)));
+              localStorage.setItem(saveKey(artifactId), JSON.stringify({ state, at }));
             } catch {
               /* private window */
             }
             refreshOutputs();
+            if (save) {
+              if (serverTimer.current) window.clearTimeout(serverTimer.current);
+              serverTimer.current = window.setTimeout(() => {
+                setSaveState("saving");
+                save({ state: { state, at } })
+                  .then(() => setSaveState("saved"))
+                  .catch(() => setSaveState("failed"));
+              }, 1500);
+            }
           }, 300);
         });
         onResize = () => m.B.svgResize(ws!);
@@ -122,6 +143,7 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
       alive = false;
       if (onResize) window.removeEventListener("resize", onResize);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      if (serverTimer.current) window.clearTimeout(serverTimer.current);
       ws?.dispose();
       wsRef.current = null;
     };
@@ -148,7 +170,10 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
   return (
     <div className="aik-lab space-y-3" data-testid="spike-code-lab">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-black uppercase tracking-wide text-amber-800">💻 Code Lab · LEGO {ROBOT_KIT_LABEL[kit]}</p>
+        <p className="text-sm font-black uppercase tracking-wide text-amber-800">
+          💻 Code Lab · LEGO {ROBOT_KIT_LABEL[kit]}
+          {saveState !== "idle" && <span className="ml-2 text-[10px] font-bold normal-case text-slate-500">{saveState === "saving" ? "saving…" : saveState === "saved" ? "✓ saved" : "⚠ saved here only"}</span>}
+        </p>
         <div className="flex gap-1 rounded-full bg-amber-100 p-1" role="tablist">
           {(
             [
@@ -170,7 +195,7 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
           {status === "error" && <div className="absolute inset-0 flex items-center justify-center bg-white/90 p-4 text-center text-sm font-bold text-rose-700">The block editor didn't load. Check your connection and open the robot again.</div>}
         </div>
         <div className="space-y-3">
-          {tab === "sim" && <Simulator program={program} mods={modsRef} kit={kit} />}
+          {tab === "sim" && <Simulator program={program} mods={modsRef} kit={kit} wsRef={wsRef} />}
           {tab === "hub" && <HubPanel python={python} title={title} />}
           {tab === "python" && <PythonPanel python={python} title={title} lines={lines} />}
         </div>
@@ -183,7 +208,7 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
  * Simulator
  * ------------------------------------------------------------------ */
 
-function Simulator({ program, mods, kit }: { program: () => import("./defs").SpikeProgram | null; mods: React.MutableRefObject<Mods | null>; kit: RobotKit }) {
+function Simulator({ program, mods, kit, wsRef }: { program: () => import("./defs").SpikeProgram | null; mods: React.MutableRefObject<Mods | null>; kit: RobotKit; wsRef: React.MutableRefObject<import("blockly").WorkspaceSvg | null> }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<RobotSim | null>(null);
   const [running, setRunning] = useState(false);
@@ -196,6 +221,13 @@ function Simulator({ program, mods, kit }: { program: () => import("./defs").Spi
     const sim = new RobotSim(canvas);
     sim.onRunning = setRunning;
     sim.onChange = () => bump((n) => n + 1);
+    sim.onHighlight = (id) => {
+      try {
+        wsRef.current?.highlightBlock(id);
+      } catch {
+        /* block gone */
+      }
+    };
     simRef.current = sim;
     const t = window.setInterval(() => setReadings(sim.readings()), 150);
     return () => {
@@ -286,50 +318,26 @@ function Simulator({ program, mods, kit }: { program: () => import("./defs").Spi
  * The real hub, over Bluetooth
  * ------------------------------------------------------------------ */
 
-const hubShared = { hub: null as SpikeHub | null };
-
 function HubPanel({ python, title }: { python: string; title: string }) {
-  const [status, setStatus] = useState<HubStatus>(hubShared.hub?.status ?? "off");
-  const [detail, setDetail] = useState<string | null>(null);
-  const [consoleLines, setConsole] = useState<string[]>([]);
+  const { hub, status, detail, console: consoleLines } = useHub();
   const [busy, setBusy] = useState(false);
   const can = bluetoothAvailable();
 
-  useEffect(() => {
-    const hub = hubShared.hub;
-    if (!hub) return;
-    hub.on("status", (s, d) => {
-      setStatus(s);
-      setDetail(d ?? null);
-    });
-    hub.on("console", (line) => setConsole((c) => [...c.slice(-19), line]));
-    setStatus(hub.status);
-  }, []);
-
   async function connect() {
     setBusy(true);
-    setDetail(null);
     try {
-      const hub = hubShared.hub ?? (hubShared.hub = new SpikeHub());
-      hub.on("status", (s, d) => {
-        setStatus(s);
-        setDetail(d ?? null);
-      });
-      hub.on("console", (line) => setConsole((c) => [...c.slice(-19), line]));
-      await hub.connect();
+      await getHub().connect();
     } catch {
-      /* the status listener already told the child */
+      /* the status carries the message */
     } finally {
       setBusy(false);
     }
   }
   async function send() {
-    const hub = hubShared.hub;
-    if (!hub) return;
     setBusy(true);
-    setConsole([]);
+    clearHubConsole();
     try {
-      await hub.run(python, 0);
+      await getHub().run(python, 0);
     } catch {
       /* status carries the message */
     } finally {
@@ -350,11 +358,17 @@ function HubPanel({ python, title }: { python: string; title: string }) {
         </Notice>
       ) : (
         <>
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
-            <li>Turn the hub on and press its Bluetooth button until it blinks.</li>
-            <li>Press <b>Connect hub</b> and pick it from the list.</li>
-            <li>Press <b>Send &amp; run</b>. The program runs on the robot right away.</li>
-          </ol>
+          {!connected && (
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
+              <li>Turn the hub on and press its Bluetooth button until it blinks.</li>
+              <li>
+                Press <b>Connect hub</b> and pick it from the list.
+              </li>
+              <li>
+                Press <b>Send &amp; run</b>. The program runs on the robot right away.
+              </li>
+            </ol>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {!connected ? (
               <button type="button" disabled={busy} onClick={() => void connect()} className="rounded-full bg-sky-600 px-4 py-1.5 text-base font-black text-white shadow-sm ring-2 ring-sky-300 hover:bg-sky-500 disabled:opacity-50" data-testid="hub-connect">
@@ -365,10 +379,10 @@ function HubPanel({ python, title }: { python: string; title: string }) {
                 <button type="button" disabled={busy || status === "uploading"} onClick={() => void send()} className="rounded-full bg-emerald-500 px-4 py-1.5 text-base font-black text-white shadow-sm ring-2 ring-emerald-300 hover:bg-emerald-400 disabled:opacity-50" data-testid="hub-send">
                   🚀 Send &amp; run
                 </button>
-                <button type="button" disabled={status !== "running"} onClick={() => void hubShared.hub?.stop()} className="rounded-full bg-rose-500 px-4 py-1.5 text-base font-black text-white shadow-sm ring-2 ring-rose-300 hover:bg-rose-400 disabled:opacity-40">
+                <button type="button" disabled={status !== "running"} onClick={() => void hub?.stop()} className="rounded-full bg-rose-500 px-4 py-1.5 text-base font-black text-white shadow-sm ring-2 ring-rose-300 hover:bg-rose-400 disabled:opacity-40">
                   ■ Stop robot
                 </button>
-                <button type="button" onClick={() => hubShared.hub?.disconnect()} className="text-xs font-bold text-slate-500 underline underline-offset-2">
+                <button type="button" onClick={() => hub?.disconnect()} className="text-xs font-bold text-slate-500 underline underline-offset-2">
                   disconnect
                 </button>
               </>
@@ -376,16 +390,15 @@ function HubPanel({ python, title }: { python: string; title: string }) {
             <span className={cx("text-xs font-bold", status === "error" ? "text-rose-700" : status === "running" ? "text-emerald-700" : "text-slate-600")} data-testid="hub-status">
               {status === "off" && "Not connected"}
               {status === "connecting" && "Looking for the hub…"}
-              {status === "ready" && `Connected to ${hubShared.hub?.name ?? "the hub"}${hubShared.hub?.info ? ` (firmware ${hubShared.hub.info.firmware})` : ""}`}
+              {status === "ready" && `Connected to ${hub?.name ?? "the hub"}${hub?.info ? ` (firmware ${hub.info.firmware})` : ""}`}
               {status === "uploading" && "Sending the program…"}
               {status === "running" && "Running on the robot"}
               {status === "error" && "Couldn't connect"}
             </span>
           </div>
           {detail && <Notice tone={status === "error" ? "warn" : "info"}>{detail}</Notice>}
-          {consoleLines.length > 0 && (
-            <pre className="max-h-32 overflow-auto rounded-xl bg-slate-900 p-2 font-mono text-[11px] text-emerald-200">{consoleLines.join("\n")}</pre>
-          )}
+          <HubLiveView />
+          {consoleLines.length > 0 && <pre className="max-h-32 overflow-auto rounded-xl bg-slate-900 p-2 font-mono text-[11px] text-emerald-200">{consoleLines.join("\n")}</pre>}
         </>
       )}
       <DownloadRow python={python} title={title} />
