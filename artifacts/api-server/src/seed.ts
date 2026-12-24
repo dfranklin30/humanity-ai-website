@@ -1055,6 +1055,20 @@ Read the full piece on JourneyBytes.`,
       speakerName: "Danielle Franklin",
       speakerProfileUrl: null,
     },
+    {
+      title: "Chain Day 2027: AI & Agentic Supply Chain Security - feat. Nirmal Jingar",
+      description: "Humanity + AI Technology Director and board member Nirmal Jingar speaks at Chain Day 2027, an invitation-reviewed, online gathering on securing the software supply chain: software pipelines, AI and agentic systems, quantum readiness, vendor risk, hardware, and the policy that binds them. One day, one room, 60+ speakers. Sessions are recorded and published afterwards. Free to attend.",
+      date: "2027-01-13",
+      time: "8:00 AM – 6:00 PM ET",
+      location: "Online - Join Virtually",
+      type: "Education",
+      imageUrl: "https://chainday.live/speaker-card/nirmal-jingar/",
+      secondaryImageUrl: null,
+      link: "https://luma.com/event/evt-6oUeU0Kzr0660tC",
+      recordingUrl: null,
+      speakerName: "Nirmal Jingar",
+      speakerProfileUrl: "/about/board/nirmal-jingar",
+    },
   ];
 
 
