@@ -5,7 +5,7 @@ import { WovenText, LanguageExtras } from "./LanguagePassport";
 import { RobotStage } from "./RobotStage";
 import { ChoiceField, MicButton, pickOne } from "./ChoiceField";
 import { Avatar } from "./Avatar";
-import { getArtifact, mediaSrc, downloadUrl, bookPdfUrl, type Artifact, type ArtifactMeta, type Book, type Movie, type FieldDef, type ModeDef, type StudioRequest, type FileLink, type Hero, type RobotPlan, type RobotKit, ROBOT_KIT_LABEL, exportUrl, wordsUrl } from "./api";
+import { childSaveLab, hubSaveLab, getArtifact, mediaSrc, downloadUrl, bookPdfUrl, type Artifact, type ArtifactMeta, type Book, type Movie, type FieldDef, type ModeDef, type StudioRequest, type FileLink, type Hero, type RobotPlan, type RobotKit, ROBOT_KIT_LABEL, exportUrl, wordsUrl } from "./api";
 import { SiteView, AdventureView } from "./AdvancedViews";
 import { RobotMissionView, RobotViewContext } from "./RobotMission";
 import { BlocksStudio } from "./blocks/BlocksStudio";
@@ -161,7 +161,9 @@ export function ArtifactView(props: { artifact: Artifact; compact?: boolean; /**
 /** Who is looking decides between the editor and the stage: the same context the Robotics Lab uses for "whose robot is this". */
 function BlocksArtifact({ artifact, compact }: { artifact: Artifact; compact?: boolean }) {
   const ctx = useContext(RobotViewContext);
-  return <BlocksStudio artifactId={artifact.id} content={artifact.content} title={artifact.title} interactive={ctx.interactive === true && ctx.audience === "kid"} compact={compact} />;
+  // The editor for whoever owns it (a child in the Studio, a facilitator in the Hub); a stage for everyone else.
+  const save = ctx.audience === "staff" ? (b: { program?: unknown; state?: unknown }) => hubSaveLab(artifact.id, b) : (b: { program?: unknown; state?: unknown }) => childSaveLab(artifact.id, b);
+  return <BlocksStudio artifactId={artifact.id} content={artifact.content} title={artifact.title} interactive={ctx.interactive === true} compact={compact} save={save} />;
 }
 
 /** The LEGO SPIKE version of a robot plan (Robotics Lab). */
@@ -808,16 +810,7 @@ export function ChatPanel({
  * Mode form (create) and change box
  * ------------------------------------------------------------------ */
 
-export function ModeForm({
-  mode,
-  maxChars,
-  onSubmit,
-  busy,
-  submitLabel = "Make it!",
-  initialValues,
-  mic = true,
-  narrowChoices,
-}: {
+type ModeFormProps = {
   mode: ModeDef;
   maxChars: number;
   onSubmit: (values: Record<string, string>) => void;
@@ -827,9 +820,232 @@ export function ModeForm({
   initialValues?: Record<string, string>;
   /** False hides the microphone buttons (class setting). */
   mic?: boolean;
-  /** Narrow a fixed-choice field from what is already picked (Robotics Lab: what the chosen kit can sense). */
+  /** Narrow a fixed-choice field from what is already picked (Robotics Lab: what the chosen kit can send). */
   narrowChoices?: (key: string, values: Record<string, string>) => string[] | undefined;
-}) {
+};
+
+/**
+ * The Director's Order, one question at a time.
+ *
+ * Every room used to show all of its boxes at once: seven questions with a
+ * dozen idea chips each is three screens of scrolling before a child finds
+ * the button. Now it asks one question per card with a handful of ideas, a
+ * "more ideas" door, a progress strip of what is already picked, and the
+ * Make button on the last card. A remix or a starter skips to the review
+ * card, since the boxes are already full. "See all boxes" brings back the
+ * old form for anyone who wants it.
+ */
+export function ModeForm(props: ModeFormProps) {
+  const { mode, maxChars, onSubmit, busy, submitLabel = "Make it!", initialValues, mic = true, narrowChoices } = props;
+  const [classic, setClassic] = useState(false);
+  const fields = mode.createFields;
+  const [values, setValues] = useState<Record<string, string>>(() => ({ ...(initialValues ?? {}) }));
+  // Start on the review card when the boxes already have answers (a remix, a reword).
+  const prefilled = fields.some((f) => (initialValues?.[f.key] ?? "").trim());
+  const [step, setStep] = useState<number>(prefilled ? fields.length : 0);
+  const [moreIdeas, setMoreIdeas] = useState(false);
+  const missing = useMemo(() => fields.filter((f) => f.required && !(values[f.key] ?? "").trim()), [fields, values]);
+  const starters = (mode.starters ?? []).filter((s) => s.values);
+  const canSurprise = fields.some((f) => f.ideas?.length || f.choices?.length);
+
+  function surprise() {
+    const next: Record<string, string> = {};
+    for (const f of fields) {
+      const bank = f.choices?.length ? f.choices : f.ideas;
+      if (bank?.length) next[f.key] = pickOne(bank);
+    }
+    setValues(next);
+    setStep(fields.length);
+  }
+  function submit() {
+    if (missing.length || busy) return;
+    onSubmit(values);
+  }
+
+  if (classic) return <ClassicModeForm {...props} initialValues={values} onClassic={() => setClassic(false)} />;
+
+  const review = step >= fields.length;
+  const f = review ? null : fields[step];
+  const narrowed = f?.choices ? narrowChoices?.(f.key, values) : undefined;
+  const def = f ? (narrowed ? { ...f, choices: narrowed } : f) : null;
+  const value = f ? (values[f.key] ?? "") : "";
+  const canNext = !f || !f.required || value.trim().length > 0;
+  const go = (n: number) => {
+    setStep(Math.max(0, Math.min(fields.length, n)));
+    setMoreIdeas(false);
+  };
+
+  return (
+    <div className="space-y-3" data-testid="mode-form">
+      {/* The order so far: one chip per question, tap to jump back. */}
+      <ol className="flex flex-wrap items-center gap-1.5" aria-label="Your order so far">
+        {fields.map((q, i) => {
+          const v = (values[q.key] ?? "").trim();
+          const here = i === step;
+          return (
+            <li key={q.key}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => go(i)}
+                className={cx(
+                  "max-w-[180px] truncate rounded-full px-2.5 py-1 text-xs font-bold ring-1 transition",
+                  here ? "bg-violet-600 text-white ring-violet-600" : v ? "bg-emerald-50 text-emerald-900 ring-emerald-200 hover:ring-emerald-400" : "bg-white text-slate-500 ring-slate-200 hover:ring-slate-400",
+                )}
+                title={q.label}
+              >
+                {v ? `${i + 1} ✓ ${v}` : `${i + 1} ${q.label}`}
+              </button>
+            </li>
+          );
+        })}
+        <li>
+          <button type="button" disabled={busy} onClick={() => go(fields.length)} className={cx("rounded-full px-2.5 py-1 text-xs font-bold ring-1", review ? "bg-violet-600 text-white ring-violet-600" : "bg-white text-slate-500 ring-slate-200 hover:ring-slate-400")}>
+            {mode.emoji} {submitLabel}
+          </button>
+        </li>
+      </ol>
+
+      {step === 0 && !prefilled && (starters.length > 0 || canSurprise) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-violet-50 px-3 py-2 ring-1 ring-violet-100">
+          <span className="text-xs font-bold text-violet-900">Quick start:</span>
+          {starters.map((st) => (
+            <button
+              key={st.label}
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setValues({ ...(st.values ?? {}) });
+                setStep(fields.length);
+              }}
+              className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-violet-800 ring-1 ring-violet-200 hover:ring-violet-400 disabled:opacity-50"
+            >
+              {st.label}
+            </button>
+          ))}
+          {canSurprise && (
+            <button type="button" disabled={busy} onClick={surprise} className="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-violet-800 ring-2 ring-violet-300 hover:ring-violet-500 disabled:opacity-50">
+              🎲 Surprise me
+            </button>
+          )}
+        </div>
+      )}
+
+      {def && f ? (
+        <div className="rounded-3xl bg-white p-4 ring-2 ring-violet-100" data-testid={`order-step-${f.key}`}>
+          <p className="text-xs font-black uppercase tracking-wide text-violet-600">
+            Question {step + 1} of {fields.length}
+            {!f.required && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold normal-case text-slate-500">optional</span>}
+          </p>
+          {def.choices ? (
+            <div>
+              <p className="mt-1 text-xl font-extrabold text-slate-900">{def.label}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {def.choices.map((c) => (
+                  <button
+                    type="button"
+                    key={c}
+                    disabled={busy}
+                    onClick={() => {
+                      setValues((sv) => ({ ...sv, [f.key]: c }));
+                      // A pick is an answer: move on by itself, the way a quiz does.
+                      window.setTimeout(() => go(step + 1), 150);
+                    }}
+                    className={cx("rounded-2xl px-4 py-2.5 text-base font-bold ring-2 transition disabled:opacity-50", value === c ? "bg-violet-600 text-white ring-violet-600" : "bg-white text-violet-800 ring-violet-200 hover:bg-violet-50")}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <ChoiceField
+                id={`f-${f.key}`}
+                label={def.label}
+                hint={def.hint}
+                required={def.required}
+                value={value}
+                onChange={(v) => setValues((sv) => ({ ...sv, [f.key]: v }))}
+                ideas={moreIdeas ? def.ideas : def.ideas?.slice(0, 6)}
+                maxChars={f.maxChars ?? maxChars}
+                mic={mic}
+                disabled={busy}
+              />
+              {def.ideas && def.ideas.length > 6 && (
+                <button type="button" onClick={() => setMoreIdeas((v) => !v)} className="mt-1 text-xs font-bold text-violet-700 underline underline-offset-2">
+                  {moreIdeas ? "fewer ideas" : `✨ more ideas (${def.ideas.length - 6})`}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {step > 0 && (
+              <button type="button" disabled={busy} onClick={() => go(step - 1)} className="rounded-full bg-white px-4 py-2 text-sm font-extrabold text-slate-700 ring-2 ring-slate-200 hover:ring-slate-400">
+                ← Back
+              </button>
+            )}
+            <BigButton onClick={() => go(step + 1)} disabled={!canNext || busy} className="!px-5 !py-2 !text-base">
+              {step + 1 >= fields.length ? "Check my order →" : f.required || value.trim() ? "Next →" : "Skip →"}
+            </BigButton>
+            {!canNext && <span className="text-xs font-semibold text-slate-500">Pick or type something first.</span>}
+          </div>
+        </div>
+      ) : (
+        <form
+          className="rounded-3xl bg-white p-4 ring-2 ring-violet-100"
+          data-testid="order-review"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <p className="text-xs font-black uppercase tracking-wide text-violet-600">Your order</p>
+          <ul className="mt-2 space-y-1.5">
+            {fields.map((q, i) => {
+              const v = (values[q.key] ?? "").trim();
+              return (
+                <li key={q.key} className="flex items-start gap-2 text-sm">
+                  <button type="button" disabled={busy} onClick={() => go(i)} className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-800 ring-1 ring-violet-200 hover:ring-violet-400" aria-label={`Change ${q.label}`}>
+                    ✏️
+                  </button>
+                  <span className="font-bold text-slate-700">{q.label}</span>
+                  <span className={cx("min-w-0 break-words", v ? "text-slate-900" : q.required ? "text-rose-600" : "text-slate-400")}>{v || (q.required ? "needs an answer" : "(skipped)")}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <BigButton type="submit" disabled={Boolean(missing.length) || busy}>
+              {busy ? "Working…" : `${mode.emoji} ${submitLabel}`}
+            </BigButton>
+            {missing.length > 0 && (
+              <button type="button" onClick={() => go(fields.findIndex((q) => q.key === missing[0].key))} className="text-sm font-bold text-rose-700 underline underline-offset-2">
+                Answer “{missing[0].label}” first
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+      <button type="button" onClick={() => setClassic(true)} className="text-xs font-semibold text-slate-400 underline underline-offset-2 hover:text-slate-600">
+        See all boxes at once
+      </button>
+    </div>
+  );
+}
+
+/** The original all-boxes form, kept for facilitators and anyone who prefers it. */
+function ClassicModeForm({
+  mode,
+  maxChars,
+  onSubmit,
+  busy,
+  submitLabel = "Make it!",
+  initialValues,
+  mic = true,
+  narrowChoices,
+  onClassic,
+}: ModeFormProps & { onClassic?: () => void }) {
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...(initialValues ?? {}) }));
   const missing = useMemo(() => mode.createFields.filter((f) => f.required && !(values[f.key] ?? "").trim()), [mode, values]);
   const starters = (mode.starters ?? []).filter((s) => s.values);
@@ -899,6 +1115,11 @@ export function ModeForm({
           {busy ? "Working…" : `${mode.emoji} ${submitLabel}`}
         </BigButton>
         {missing.length > 0 && <span className="text-sm font-semibold text-slate-500">Fill in the starred boxes first.</span>}
+        {onClassic && (
+          <button type="button" onClick={onClassic} className="ml-auto text-xs font-semibold text-slate-400 underline underline-offset-2 hover:text-slate-600">
+            One question at a time
+          </button>
+        )}
       </div>
     </form>
   );

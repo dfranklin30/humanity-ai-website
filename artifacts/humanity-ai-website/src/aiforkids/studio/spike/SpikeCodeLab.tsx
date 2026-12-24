@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cx } from "../../components/ui";
 import { ROBOT_KIT_LABEL, type RobotKit } from "../api";
 import { Notice, SPIKE_APP_URL } from "../components";
-import { setProgramReader } from "../blocks/programContext";
+import { setProgramReader, type LabSaver } from "../blocks/programContext";
 import { BLOCKLY_MEDIA, loadQuietly } from "../blocks/BlocksStudio";
 import { bluetoothAvailable } from "./ble";
 import { clearHubConsole, getHub } from "./hubStore";
@@ -35,10 +35,14 @@ function loadMods(): Promise<Mods> {
 }
 
 const saveKey = (id: number) => `aik-spike-${id}`;
-function readSaved(id: number): unknown {
+type SavedLab = { state: unknown; at: number };
+function readSaved(id: number): SavedLab | null {
   try {
     const raw = localStorage.getItem(saveKey(id));
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const j = JSON.parse(raw);
+    // Older saves were the bare Blockly state.
+    return j && typeof j === "object" && "state" in j && "at" in j ? (j as SavedLab) : { state: j, at: 0 };
   } catch {
     return null;
   }
@@ -46,11 +50,13 @@ function readSaved(id: number): unknown {
 
 type Tab = "sim" | "hub" | "python";
 
-export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { artifactId: number; title: string; kit: RobotKit; defaultTab?: Tab }) {
+export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim", initial, save }: { artifactId: number; title: string; kit: RobotKit; defaultTab?: Tab; /** The workspace saved with the robot on the server, if any. */ initial?: SavedLab | null; save?: LabSaver }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<import("blockly").WorkspaceSvg | null>(null);
   const modsRef = useRef<Mods | null>(null);
   const saveTimer = useRef<number | null>(null);
+  const serverTimer = useRef<number | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [tab, setTab] = useState<Tab>(defaultTab);
   const [python, setPython] = useState("");
@@ -91,10 +97,12 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
           grid: { spacing: 24, length: 2, colour: "#fde68a", snap: false },
         });
         wsRef.current = ws;
-        const saved = readSaved(artifactId);
+        // The newest of: the workspace saved with the robot (another device) and the one on this device.
+        const local = readSaved(artifactId);
+        const saved = initial && (!local || initial.at >= local.at) ? initial : local;
         loadQuietly(m.B as never, ws, () => {
           try {
-            m.B.serialization.workspaces.load((saved as never) ?? (m.defs.starterState() as never), ws!);
+            m.B.serialization.workspaces.load((saved?.state as never) ?? (m.defs.starterState() as never), ws!);
           } catch {
             m.B.serialization.workspaces.load(m.defs.starterState() as never, ws!);
           }
@@ -103,12 +111,23 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
           if (e.isUiEvent || !ws) return;
           if (saveTimer.current) window.clearTimeout(saveTimer.current);
           saveTimer.current = window.setTimeout(() => {
+            const state = m.B.serialization.workspaces.save(ws!);
+            const at = Date.now();
             try {
-              localStorage.setItem(saveKey(artifactId), JSON.stringify(m.B.serialization.workspaces.save(ws!)));
+              localStorage.setItem(saveKey(artifactId), JSON.stringify({ state, at }));
             } catch {
               /* private window */
             }
             refreshOutputs();
+            if (save) {
+              if (serverTimer.current) window.clearTimeout(serverTimer.current);
+              serverTimer.current = window.setTimeout(() => {
+                setSaveState("saving");
+                save({ state: { state, at } })
+                  .then(() => setSaveState("saved"))
+                  .catch(() => setSaveState("failed"));
+              }, 1500);
+            }
           }, 300);
         });
         onResize = () => m.B.svgResize(ws!);
@@ -124,6 +143,7 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
       alive = false;
       if (onResize) window.removeEventListener("resize", onResize);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      if (serverTimer.current) window.clearTimeout(serverTimer.current);
       ws?.dispose();
       wsRef.current = null;
     };
@@ -150,7 +170,10 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
   return (
     <div className="aik-lab space-y-3" data-testid="spike-code-lab">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-black uppercase tracking-wide text-amber-800">💻 Code Lab · LEGO {ROBOT_KIT_LABEL[kit]}</p>
+        <p className="text-sm font-black uppercase tracking-wide text-amber-800">
+          💻 Code Lab · LEGO {ROBOT_KIT_LABEL[kit]}
+          {saveState !== "idle" && <span className="ml-2 text-[10px] font-bold normal-case text-slate-500">{saveState === "saving" ? "saving…" : saveState === "saved" ? "✓ saved" : "⚠ saved here only"}</span>}
+        </p>
         <div className="flex gap-1 rounded-full bg-amber-100 p-1" role="tablist">
           {(
             [

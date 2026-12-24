@@ -240,11 +240,32 @@ export class Stage {
     }
   }
 
-  /** The green flag: resets the timer and runs every "start" script. */
+  /** The green flag: resets the timer and runs every "start" script. With no start script, the sprite says how to begin instead. */
   start(): void {
     this.stopAll();
     this.startedAt = performance.now();
+    if (!this.handlers.has("start")) {
+      const hint = this.startHint();
+      if (hint) this.sprite.bubble = { text: hint, kind: "say" };
+      return;
+    }
     this.fire("start");
+  }
+
+  /** The events the program listens for. */
+  events(): string[] {
+    return [...this.handlers.keys()];
+  }
+
+  /** How to make a program with no green-flag script go, in the sprite's words. */
+  startHint(): string | null {
+    const ev = this.events();
+    if (!ev.length) return "No blocks yet!";
+    if (ev.includes("click")) return "Click me!";
+    const keys = ev.filter((e) => e.startsWith("key:")).map((e) => e.slice(4));
+    if (keys.some((k) => ["up", "down", "left", "right"].includes(k))) return "Use the arrow keys!";
+    if (keys.length) return `Press ${keys[0] === "space" ? "the space bar" : keys[0]}!`;
+    return null;
   }
 
   stopAll(): void {

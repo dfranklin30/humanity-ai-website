@@ -16,7 +16,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../components/ui";
-import { ApiError, childRobotCheck, childRobotProgress, childRobotStep, fRobotProgress, ROBOT_KIT_LABEL, type BuildCheck, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
+import { ApiError, childRobotCheck, childRobotProgress, childRobotStep, childSaveLab, fRobotProgress, ROBOT_KIT_LABEL, type BuildCheck, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
 import { BigButton, Notice, SPIKE_APP_URL, spikeBlockColor } from "./components";
 import { SpikeCodeLab } from "./spike/SpikeCodeLab";
 import { HubLiveView, PortCheck } from "./spike/HubLive";
@@ -259,7 +259,7 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
 
       {showLab && (
         <div className="rounded-3xl bg-amber-50/60 p-3 ring-2 ring-amber-200" data-testid="mission-code-lab">
-          <SpikeCodeLab artifactId={artifactId} title={plan.name ?? "My robot"} kit={plan.kit ?? "spike_prime"} defaultTab={finished || steps[at]?.phase === "test" ? "hub" : "sim"} />
+          <SpikeCodeLab artifactId={artifactId} title={plan.name ?? "My robot"} kit={plan.kit ?? "spike_prime"} defaultTab={finished || steps[at]?.phase === "test" ? "hub" : "sim"} initial={plan.lab ?? null} save={(b) => childSaveLab(artifactId, b)} />
         </div>
       )}
 

@@ -32,3 +32,6 @@ export function askHelper(text: string): boolean {
   asker(text);
   return true;
 }
+
+/** How the open editor saves to the server: the child's endpoint in the Studio, the facilitator's in the Hub. */
+export type LabSaver = (body: { program?: unknown; state?: unknown }) => Promise<unknown>;

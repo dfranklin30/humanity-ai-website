@@ -60,6 +60,7 @@ import {
   type StudioRequest, hubExportZipUrl } from "./api";
 import { ArtifactView, BigButton, Card, ChangeBox, ForgeSteps, ModeForm, Notice, RequestStatus, SpikeAppLink, Spinner, kindEmoji } from "./components";
 import { RobotViewContext } from "./RobotMission";
+import { readProgram, setHelperAsker } from "./blocks/programContext";
 import { MicButton } from "./ChoiceField";
 import { fLounge, fLoungeAdd, fLoungeRemove, type LoungeItem } from "./api";
 import { BASE } from "../content/program";
@@ -77,6 +78,8 @@ type Tab = "map" | "remix" | "library" | "claude" | "tools" | "projects" | "prog
 
 /** Adults here: a robot build mission shows as its answer key, with the maker's progress. */
 const STAFF_ROBOT_VIEW = { audience: "staff" as const };
+/** The facilitator's own piece in their workspace: the answer key for a robot, the editor for a block program. */
+const OWN_WORK_VIEW = { audience: "staff" as const, interactive: true };
 
 export default function HubApp() {
   return (
@@ -1007,7 +1010,8 @@ function ToolRunner({ state, mode, onBack, start, onOpenTool }: { state: HubStat
           projectArtifactId: kind !== "create" && artifact ? artifact.id : undefined,
           remixFrom: kind === "create" ? remix?.remixFrom : undefined,
           projectId: kind === "create" ? remix?.projectId ?? undefined : undefined,
-          input,
+          // Code Blocks / Code Lab: the blocks on screen go with a question to the helper.
+          input: kind === "chat" && (mode.id === "blocks" || mode.id === "robot") && readProgram() ? { ...input, program: readProgram()! } : input,
         });
         setRequest(started);
         const done = await waitForRequest(started.id, hubRequest, setRequest, 300_000);
@@ -1040,6 +1044,12 @@ function ToolRunner({ state, mode, onBack, start, onOpenTool }: { state: HubStat
     },
     [mode.id, artifact, remix],
   );
+  // The block editors can ask the helper on the maker's behalf ("what does this block do?").
+  useEffect(() => {
+    if (mode.interaction !== "both") return;
+    setHelperAsker((text) => void run("chat", { message: text }));
+    return () => setHelperAsker(null);
+  }, [mode.interaction, run]);
 
   // Every file of the piece, so nothing made here is ever hard to find.
   useEffect(() => {
@@ -1266,7 +1276,9 @@ function ToolRunner({ state, mode, onBack, start, onOpenTool }: { state: HubStat
                 </h2>
                 <span className="text-xs font-semibold text-slate-500">v{artifact.version}</span>
               </div>
-              <ArtifactView artifact={artifact} showFidelity />
+              <RobotViewContext.Provider value={OWN_WORK_VIEW}>
+                <ArtifactView artifact={artifact} showFidelity />
+              </RobotViewContext.Provider>
               {files.length > 0 && (
                 <div className="mt-4 border-t border-slate-100 pt-4">
                   <FilesList files={files} title="Saved files: open or download" />

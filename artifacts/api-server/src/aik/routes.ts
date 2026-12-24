@@ -26,6 +26,7 @@ import { runRequest, stashPhoto, subscribe, publish, toPublicRequest, toChildReq
 import { filesOf, representation, kindName, suggestValues, generateIdeas, runHeroJob, validateHero, parseHero, REMIX_TOOLS, HERO_STYLES } from "./remix";
 import { listVoices, findVoice } from "./voices";
 import { KID_MESSAGES, contentSafetyImage, screenInput } from "./safety";
+import { cleanSnapProgram, snapProgramText } from "./snap";
 import { rewriteOrder } from "./autofix";
 import { getMedia, referencedNames } from "./media";
 import { bookNarrationText, type Book } from "./book";
@@ -1568,6 +1569,69 @@ export function registerAikRoutes(app: Express): void {
     return { a, mission };
   }
 
+  /* ---------------- Saving a child's own block program / Code Lab workspace ----------------
+   * A Code Blocks program is the child's: when they change it, the artifact changes (so it
+   * survives a device switch and the Hub plays their version). A robot keeps the child's Code
+   * Lab workspace inside its content under "lab". Both are whitelisted and screened. */
+  async function saveLab(a: store.ArtifactRow, body: unknown): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const parsed = z.object({ program: z.unknown().optional(), state: z.unknown().optional() }).safeParse(body);
+    if (!parsed.success) return { ok: false, status: 400, error: "Nothing to save." };
+    if (a.kind === "blocks" && parsed.data.program !== undefined) {
+      const current = (() => {
+        try {
+          return JSON.parse(a.content);
+        } catch {
+          return {};
+        }
+      })();
+      const cleaned = cleanSnapProgram({ ...current, ...(parsed.data.program as object), levels: current.levels, challenge: current.challenge }, a.title);
+      if (!cleaned) return { ok: false, status: 400, error: "That program has no blocks to run." };
+      const screen = await screenInput(snapProgramText(cleaned));
+      if (!screen.ok) return { ok: false, status: 400, error: screen.kidMessage };
+      await store.updateArtifactContent(a.id, JSON.stringify(cleaned), cleaned.about || a.summary);
+      return { ok: true };
+    }
+    if (a.kind === "robot" && parsed.data.state !== undefined) {
+      const raw = JSON.stringify(parsed.data.state);
+      if (raw.length > 120_000) return { ok: false, status: 413, error: "That program is too big to save." };
+      let current: Record<string, unknown>;
+      try {
+        current = JSON.parse(a.content);
+      } catch {
+        return { ok: false, status: 400, error: "This robot can't be saved to." };
+      }
+      await store.updateArtifactContent(a.id, JSON.stringify({ ...current, lab: parsed.data.state }), a.summary);
+      return { ok: true };
+    }
+    return { ok: false, status: 400, error: "Nothing to save here." };
+  }
+
+  app.put(
+    `${base}/child/artifacts/:aid/lab`,
+    requireChild,
+    wrap(async (req, res) => {
+      const { child } = req as CReq;
+      if (!allow(`lab:${child.id}`, 60)) return void res.status(429).json({ error: "Saving a lot! Wait a moment." });
+      const a = await store.getArtifact(Number(req.params.aid));
+      if (!a || a.child_id !== child.id || (a.kind !== "blocks" && a.kind !== "robot")) return void res.status(404).json({ error: "That piece isn't yours." });
+      const r = await saveLab(a, req.body);
+      if (!r.ok) return void res.status(r.status).json({ error: r.error });
+      res.json({ ok: true });
+    }),
+  );
+
+  app.put(
+    `${base}/hub/artifacts/:aid/lab`,
+    requireRunClasses,
+    wrap(async (req, res) => {
+      const a = await hubVisible(req, Number(req.params.aid));
+      if (!a || (a.kind !== "blocks" && a.kind !== "robot")) return void res.status(404).json({ error: "Not found." });
+      const r = await saveLab(a, req.body);
+      if (!r.ok) return void res.status(r.status).json({ error: r.error });
+      res.json({ ok: true });
+    }),
+  );
+
   app.get(
     `${base}/child/robots/:aid/progress`,
     requireChild,
@@ -2010,8 +2074,11 @@ export function registerAikRoutes(app: Express): void {
       const cap = aikConfig.staffFieldChars;
       const input: Record<string, string> = {};
       if (body.data.kind === "change") input.change = String(body.data.input.change ?? "").slice(0, cap);
-      else if (body.data.kind === "chat") input.message = String(body.data.input.message ?? "").slice(0, aikConfig.staffChatChars);
-      else for (const fd of mode.createFields) if (body.data.input[fd.key] !== undefined) input[fd.key] = String(body.data.input[fd.key]).slice(0, cap);
+      else if (body.data.kind === "chat") {
+        input.message = String(body.data.input.message ?? "").slice(0, aikConfig.staffChatChars);
+        // Code Blocks / Code Lab in the Hub: the blocks on screen go with the question, as in the Studio.
+        if ((mode.id === "blocks" || mode.id === "robot") && typeof body.data.input.program === "string") input.program = body.data.input.program.slice(0, 6000);
+      } else for (const fd of mode.createFields) if (body.data.input[fd.key] !== undefined) input[fd.key] = String(body.data.input[fd.key]).slice(0, cap);
       if (body.data.kind === "create" && body.data.remixFrom) {
         const src = await hubVisible(req, body.data.remixFrom);
         if (!src || !src.approved || src.kind === "chat") return void res.status(404).json({ error: "That piece isn't available to remix." });
