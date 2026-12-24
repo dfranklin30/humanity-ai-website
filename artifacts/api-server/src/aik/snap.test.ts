@@ -9,6 +9,12 @@ const raw = {
   backdrop: "grass",
   about: "The cat bounces.",
   challenge: "Add a pen.",
+  levels: [
+    { goal: "Move faster", hint: "change 10", check: { kind: "value", block: "move", field: "n", op: ">=", n: 20 } },
+    { goal: "Add a sound", hint: "pink", check: { kind: "has", block: "sound" } },
+    { goal: "Bad", hint: "x", check: { kind: "has", block: "teleport" } },
+    { goal: "Too many", hint: "x", check: { kind: "event", event: "click" } },
+  ],
   scripts: [
     { when: "start", do: [{ b: "goto", x: "0", y: 0 }, { b: "forever", do: [{ b: "move", n: 10 }, { b: "bounce" }, { b: "if", cond: { c: "touching_edge" }, do: [{ b: "say", text: "Boing!", secs: 0.3 }] }] }] },
     { when: "key:space", do: [{ b: "turn_right", n: 15 }, { b: "sound", name: "pop" }, { b: "teleport", n: 1 }, { b: "set_var", name: "score", value: { v: "random", lo: 1, hi: 6 } }] },
@@ -34,6 +40,12 @@ test("a model reply is whitelisted into a runnable program", () => {
   assert.ok(lines.some((l) => l.includes("say Boing! for 0.3 seconds")));
   assert.ok(lines.some((l) => l.includes("set score to pick random 1 to 6")));
   assert.match(snapProgramText(p), /Boing!/);
+  // Levels: unknown blocks drop, and three at most.
+  assert.deepEqual(
+    p.levels.map((l) => l.check.kind),
+    ["value", "has", "event"],
+  );
+  assert.match(snapProgramText(p), /Move faster/);
 });
 
 test("nothing runnable means no program", () => {

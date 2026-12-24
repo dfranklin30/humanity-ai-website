@@ -726,7 +726,8 @@ RULES FOR A GOOD STARTER PROGRAM:
 - Anything that loops forever must contain a bounce, a wait, or a small move so the sprite stays on the stage and the loop is visible.
 - Put one "say" with a friendly line in a sensible place; keep text under 25 characters.
 - Use a variable only when the child asked for a score or a count (set_var at start, change_var where it changes, and say it so they can see it).
-- "about": one sentence on what the program does, in kid words. "challenge": ONE small thing to try next that uses a block not yet in the program (e.g. "Add a pen_down block before the forever loop and watch it draw").
+- "about": one sentence on what the program does, in kid words. "challenge": ONE bigger idea for after the levels, using a block not yet in the program (e.g. "Add a pen_down block before the forever loop and watch it draw").
+- "levels": the lesson. Level 1 changes a number that is already in the program (a "value" check with a clear target, e.g. move 10 → at least 20, or wait 1 → at most 0.5). Level 2 adds ONE block that is not in the program yet ("has" check). Level 3 adds a new idea: a second event script ("event"), a block inside a loop ("inside"), or a score ("var"). Every level must be possible with the blocks listed above, and the program must still work after each.
 - Never leave a field empty; never invent block names, keys, sounds or colours that are not in the lists above.`;
     case "video":
       return `You plan tiny animated movies for children. Each shot you plan is filmed separately by a text-to-video model, then the shots are cut together behind a title card with a narrator reading your descriptions.${COMMON_RULES}

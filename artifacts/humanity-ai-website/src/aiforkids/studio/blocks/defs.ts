@@ -38,6 +38,57 @@ export const PALETTE = {
 const KEY_LABELS: Record<string, string> = { space: "space", up: "up arrow", down: "down arrow", left: "left arrow", right: "right arrow", a: "a", s: "s", d: "d", w: "w" };
 const READER_LABELS: Record<string, string> = { x: "x position", y: "y position", direction: "direction", size: "size", mouse_x: "mouse x", mouse_y: "mouse y", timer: "timer", costume_number: "costume #" };
 
+/** What each block does, in kid words: shown when a block is held or hovered. */
+const TIPS: Record<string, string> = {
+  snap_when_flag: "Everything under this runs when you press 🏁 Go.",
+  snap_when_key: "Everything under this runs each time you press that key. Click the stage first!",
+  snap_when_click: "Everything under this runs when you click the sprite.",
+  snap_move: "Walks the sprite forward, the way it is facing. Bigger numbers go further.",
+  snap_turn: "Spins the sprite. 90 is a quarter turn, 360 is all the way round.",
+  snap_goto: "Jumps straight to a spot. (0, 0) is the middle of the stage.",
+  snap_glide: "Slides smoothly to a spot, taking that many seconds.",
+  snap_point: "Faces a direction: 90 right, 0 up, -90 left, 180 down.",
+  snap_bounce: "If the sprite touches the edge, it turns around. Put it inside a loop!",
+  snap_change_xy: "Nudges the sprite sideways (x) or up and down (y).",
+  snap_set_xy: "Sets just the x or the y, and leaves the other alone.",
+  snap_say_for: "Shows a speech bubble for a few seconds, then it goes away.",
+  snap_say: "Shows a speech bubble that stays until the sprite says something else.",
+  snap_costume: "Changes what the sprite looks like.",
+  snap_size_change: "Makes the sprite bigger (positive) or smaller (negative).",
+  snap_size_set: "Sets the size. 100 is normal, 200 is double.",
+  snap_show: "Makes the sprite visible again.",
+  snap_hide: "Makes the sprite invisible. It is still there!",
+  snap_note: "Plays a musical note. 60 is middle C; higher numbers are higher notes.",
+  snap_sound: "Plays a sound effect right away and keeps going.",
+  snap_pen: "Pen down draws a line wherever the sprite moves. Pen up stops drawing.",
+  snap_pen_color: "Picks the colour the pen draws with.",
+  snap_pen_clear: "Wipes every line and stamp off the stage.",
+  snap_stamp: "Leaves a picture of the sprite where it stands.",
+  snap_wait: "Pauses the script for that many seconds.",
+  snap_repeat: "Runs the blocks inside that many times.",
+  snap_forever: "Runs the blocks inside again and again until you press Stop.",
+  snap_if: "Runs the blocks inside only when the question is true.",
+  snap_if_else: "Runs the first blocks when the question is true, the others when it is false.",
+  snap_wait_until: "Pauses until the question becomes true.",
+  snap_repeat_until: "Keeps running the blocks inside until the question becomes true.",
+  snap_stop: "Stops every script.",
+  snap_touching: "Is the sprite touching the edge of the stage, or the mouse pointer?",
+  snap_key_pressed: "Is that key being held down right now?",
+  snap_mouse_down: "Is the mouse button being held down?",
+  snap_reader: "A number the sprite knows: where it is, which way it faces, the timer…",
+  snap_compare: "Compares two numbers and answers true or false.",
+  snap_math: "Does the maths and gives the answer. mod is the remainder.",
+  snap_random: "Picks a surprise number between the two.",
+  snap_logic: "and: both must be true. or: at least one must be true.",
+  snap_not: "Flips true to false and false to true.",
+  snap_var_get: "The value stored in this variable right now.",
+  snap_var_set: "Stores a value in the variable (a score, a number of lives…).",
+  snap_var_change: "Adds to the variable. Use a negative number to take away.",
+};
+function withTips<T extends { type: string; tooltip?: string }>(defs: T[]): T[] {
+  return defs.map((d) => (d.tooltip || !TIPS[d.type] ? d : { ...d, tooltip: TIPS[d.type] }));
+}
+
 let defined = false;
 let snapTheme: BlocklyNS.Theme | null = null;
 
@@ -53,6 +104,8 @@ export function defineSnapBlocks(B: Blockly, gen: JavascriptGenerator, Order: ty
 
   B.Extensions.register("snap_hat", function (this: BlocklyNS.Block) {
     this.hat = "cap";
+    // The highlight prefix goes on the statements under the hat, never on the hat itself (its code is the thread wrapper).
+    (this as unknown as { suppressPrefixSuffix: boolean }).suppressPrefixSuffix = true;
   });
 
   const num = (name: string) => ({ type: "input_value", name });
@@ -60,7 +113,7 @@ export function defineSnapBlocks(B: Blockly, gen: JavascriptGenerator, Order: ty
   const stmt = (name: string) => ({ type: "input_statement", name });
   const dd = (name: string, options: [string, string][]) => ({ type: "field_dropdown", name, options });
 
-  B.defineBlocksWithJsonArray([
+  B.defineBlocksWithJsonArray(withTips([
     // ---- Events --------------------------------------------------------
     { type: "snap_when_flag", message0: "when 🏁 clicked", nextStatement: null, style: "events_blocks", extensions: ["snap_hat"], tooltip: "Runs when you press the green flag." },
     { type: "snap_when_key", message0: "when %1 key pressed", args0: [dd("KEY", SNAP_KEYS.map((k) => [KEY_LABELS[k], k]))], nextStatement: null, style: "events_blocks", extensions: ["snap_hat"] },
@@ -114,7 +167,7 @@ export function defineSnapBlocks(B: Blockly, gen: JavascriptGenerator, Order: ty
     { type: "snap_var_get", message0: "%1", args0: [{ type: "field_variable", name: "VAR", variable: "score" }], output: null, style: "variables_blocks" },
     { type: "snap_var_set", message0: "set %1 to %2", args0: [{ type: "field_variable", name: "VAR", variable: "score" }, num("VALUE")], previousStatement: null, nextStatement: null, style: "variables_blocks" },
     { type: "snap_var_change", message0: "change %1 by %2", args0: [{ type: "field_variable", name: "VAR", variable: "score" }, num("BY")], previousStatement: null, nextStatement: null, style: "variables_blocks" },
-  ]);
+  ]));
 
   snapTheme = B.Theme.defineTheme("snap_kids", {
     name: "snap_kids",
@@ -127,6 +180,8 @@ export function defineSnapBlocks(B: Blockly, gen: JavascriptGenerator, Order: ty
 
   /* ---- JavaScript generator: every block is a call on the stage API S ---- */
   gen.addReservedWords("S");
+  // Every statement first tells the stage which block is running, so the editor can light it up (and slow motion can pause there).
+  gen.STATEMENT_PREFIX = "await S.hl(%1);\n";
   const v = (b: BlocklyNS.Block, name: string, fallback = "0") => gen.valueToCode(b, name, Order.NONE) || fallback;
   const c = (b: BlocklyNS.Block, name: string) => gen.valueToCode(b, name, Order.NONE) || "false";
   const body = (b: BlocklyNS.Block, name: string) => gen.statementToCode(b, name);
@@ -276,6 +331,9 @@ export const TOOLBOX = {
     { kind: "category", name: "Variables", categorystyle: "variables_category", custom: "VARIABLE" },
   ],
 };
+
+/** The first four drawers: enough for a first program, nothing to get lost in. "More blocks" opens the rest. */
+export const TOOLBOX_EASY = { kind: "categoryToolbox", contents: TOOLBOX.contents.filter((c) => ["Events", "Motion", "Looks", "Control"].includes((c as { name?: string }).name ?? "")) };
 
 /** The Variables flyout: ours instead of Blockly's stock blocks, so the stage can show the values. */
 export function variablesFlyout(B: Blockly, ws: BlocklyNS.WorkspaceSvg): Element[] {
@@ -620,8 +678,17 @@ function readBlock(b: BlocklyNS.Block): SnapBlock | null {
   }
 }
 
+/** One block (not its neighbours) as a snap block, for "what does this do?". Null for hats, values and conditions. */
+export function readOne(b: BlocklyNS.Block): SnapBlock | null {
+  const one = readBlock(b);
+  if (!one) return null;
+  // The block alone: its own fields, not the stacks inside it.
+  const { do: _d, else: _e, ...rest } = one;
+  return rest as SnapBlock;
+}
+
 /** The scripts on the workspace, hat by hat. Loose blocks with no hat are left out, as Scratch does when it runs. */
-export function stateToSnap(ws: Workspace, base: Pick<SnapProgram, "title" | "sprite" | "backdrop" | "challenge" | "about">): SnapProgram {
+export function stateToSnap(ws: Workspace, base: Pick<SnapProgram, "title" | "sprite" | "backdrop" | "challenge" | "about" | "levels">): SnapProgram {
   const scripts: SnapScript[] = [];
   for (const top of ws.getTopBlocks(true)) {
     let when: SnapEvent | null = null;

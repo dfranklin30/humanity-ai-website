@@ -35,7 +35,7 @@ import {
   type VoiceChoice,
   type VoiceOption, childExportZipUrl } from "./api";
 import { ArtifactLoader, BigButton, Card, ChangeBox, ChatPanel, ModeForm, Notice, RequestStatus, SpikeLaunchCard, Spinner, kindEmoji, type ChatMsg } from "./components";
-import { readProgram } from "./blocks/programContext";
+import { readProgram, setHelperAsker } from "./blocks/programContext";
 import { KidsRemixTab, type KidStart } from "./KidsRemix";
 import { Avatar } from "./Avatar";
 import { AvatarPlayground } from "./AvatarPlayground";
@@ -436,6 +436,18 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
       setChat((c) => ({ ...c, messages: [...c.messages, { role: "system", text: err instanceof ApiError ? err.message : "The helper is taking a break. Try again in a moment." }], busy: false }));
     }
   }
+
+  // The block editors can ask the helper on the child's behalf ("what does this block do?").
+  const sendChatRef = useRef(sendChat);
+  sendChatRef.current = sendChat;
+  useEffect(() => {
+    if (!mode || mode.interaction !== "both") return;
+    setHelperAsker((text) => {
+      setShowChat(true);
+      void sendChatRef.current(text);
+    });
+    return () => setHelperAsker(null);
+  }, [mode?.id]);
 
   if (!me) return error ? <Notice>{error}</Notice> : <Spinner label="Getting your Studio ready…" />;
 
