@@ -47,10 +47,11 @@ export const PUT_IN: { mode: ModeId; label: string; emoji: string }[] = [
   { mode: "prompt", label: "Picture", emoji: "🎨" },
   { mode: "quest", label: "Fact quest", emoji: "🧭" },
   { mode: "robot", label: "Robot", emoji: "🤖" },
+  { mode: "blocks", label: "Block program", emoji: "🧩" },
 ];
 
 const KIND_LABEL: Record<string, string> = { hero: "Hero", story: "Storybook", video: "Movie", game: "Game", audio: "Song", image: "Picture", quest: "Fact quest", robot: "Robot plan" };
-const KIND_TOOL: Record<string, ModeId> = { story: "story", video: "video", game: "game", audio: "music", image: "prompt", quest: "quest", robot: "robot" };
+const KIND_TOOL: Record<string, ModeId> = { story: "story", video: "video", game: "game", blocks: "blocks", audio: "music", image: "prompt", quest: "quest", robot: "robot" };
 
 const PROJECT_KEY = "aik.remix.project";
 function readSaved(): number | null {

@@ -1150,6 +1150,18 @@ function mockText(opts: TextCallOptions): string {
           { id: "p5", text: "You follow the yip to a glowing pool. The puppy splashes out, shakes water everywhere, and leads you home.", choices: [] },
         ],
       });
+    case "blocks":
+      return JSON.stringify({
+        title: "Bouncy Cat",
+        sprite: "🐱",
+        backdrop: "grass",
+        about: "The cat zooms around the stage and bounces off the edges.",
+        challenge: "Add a pen_down block before the forever loop and watch it draw its path.",
+        scripts: [
+          { when: "start", do: [{ b: "goto", x: 0, y: 0 }, { b: "say", text: "Here I go!", secs: 1 }, { b: "forever", do: [{ b: "move", n: 10 }, { b: "bounce" }, { b: "if", cond: { c: "touching_edge" }, do: [{ b: "say", text: "Boing!", secs: 0.3 }] }] }] },
+          { when: "key:space", do: [{ b: "turn_right", n: 15 }, { b: "sound", name: "pop" }] },
+        ],
+      });
     case "quest":
       return JSON.stringify({
         title: "Amazing Octopus Facts",

@@ -12,6 +12,7 @@ import { aikConfig, isMusicConfigured } from "./config";
 import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
 import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, robotCoachPrompt, type ModeDef, type DeskTool, type DeskSubject, type RobotCoachRef, type RobotCoachStep } from "./modes";
+import { cleanSnapProgram, snapProgramText } from "./snap";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
 import { sendCareAlert } from "./mail";
 import { forgeGame, refineJson, type ForgeStep } from "./forge";
@@ -398,7 +399,7 @@ export async function runRequest(requestId: number): Promise<void> {
 
     // Guided chat turns have their own, shorter path.
     if (input.kind === "chat") {
-      await runChatTurn(req, mode, input.message, flags, takePhoto(req.id), { tool: input.tool, subject: input.subject }, input.coach);
+      await runChatTurn(req, mode, input.message, flags, takePhoto(req.id), { tool: input.tool, subject: input.subject }, input.coach, input.program);
       return;
     }
 
@@ -1288,7 +1289,7 @@ function takePhoto(requestId: number): string | undefined {
  * worksheet on a kitchen table is a photo of a child's home, and it has no
  * business persisting in a database.
  */
-async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flags: Flag[], photoDataUri?: string, desk?: { tool?: DeskTool; subject?: DeskSubject }, coachRef?: RobotCoachRef): Promise<void> {
+async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flags: Flag[], photoDataUri?: string, desk?: { tool?: DeskTool; subject?: DeskSubject }, coachRef?: RobotCoachRef, program?: string): Promise<void> {
   // Find or create the transcript artifact.
   let convo: ArtifactRow | null = req.project_artifact_id ? await store.getArtifact(req.project_artifact_id) : null;
   if (convo && (convo.kind !== "chat" || convo.class_id !== req.class_id || (req.child_id !== null && convo.child_id !== req.child_id))) convo = null;
@@ -1312,7 +1313,7 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
 
   let reply: string;
   try {
-    const system = chatSystemPrompt(mode, desk, coach ? robotCoachPrompt(coach) : undefined);
+    const system = chatSystemPrompt(mode, desk, coach ? robotCoachPrompt(coach) : undefined, program);
     reply = await completeText({ system, turns, photoDataUri, maxTokens: mode.id === "homework" ? mode.maxTokens : 350, temperature: 0.5, tier: mode.tier === "oss" ? "oss" : "fast", mockKind: "chat" });
     // The leak guard protects the child's own problem: it runs for the hint
     // and check tools, where the model is talking about THEIR work. A lesson's
@@ -1461,6 +1462,26 @@ async function buildArtifact(
     const content = JSON.stringify({ format: "adventure", title, start, pages });
     const endings = pages.filter((p) => p.choices.length === 0).length;
     return { ok: true, artifact: { kind: "adventure", title, content, mime: "application/json", summary: `${pages.length} pages, ${endings} ending${endings === 1 ? "" : "s"}`, approved: true } };
+  }
+
+  /* ---- Code Blocks ---------------------------------------------------
+   * The model writes a compact "snap script"; everything in it is whitelisted
+   * (unknown blocks drop out, numbers are clamped) before the Studio turns it
+   * into real blocks a child can drag around.                              */
+  if (modeId === "blocks") {
+    const j = extractJson<unknown>(raw);
+    const program = j ? cleanSnapProgram(j, fallbackTitle) : null;
+    if (!program) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+    const out = await screenOutputText(snapProgramText(program));
+    if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
+    program.title = stripLinks(program.title);
+    program.about = stripLinks(program.about);
+    program.challenge = stripLinks(program.challenge);
+    const blockCount = JSON.stringify(program.scripts).split('"b":').length - 1;
+    return {
+      ok: true,
+      artifact: { kind: "blocks", title: program.title, content: JSON.stringify(program), mime: "application/json", summary: program.about || `${blockCount} blocks`, approved: true, kidNote: program.challenge ? `Try next: ${program.challenge}` : undefined },
+    };
   }
 
   if (modeId === "quest") {

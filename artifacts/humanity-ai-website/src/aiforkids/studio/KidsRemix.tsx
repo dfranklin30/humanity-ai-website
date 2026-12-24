@@ -46,9 +46,10 @@ const PUT_IN: { mode: ModeId; label: string }[] = [
   { mode: "prompt", label: "Picture" },
   { mode: "quest", label: "Fact quest" },
   { mode: "robot", label: "Robot" },
+  { mode: "blocks", label: "Block program" },
 ];
 
-const KIND_TOOL: Record<string, ModeId> = { story: "story", video: "video", game: "game", audio: "music", image: "prompt", quest: "quest", robot: "robot" };
+const KIND_TOOL: Record<string, ModeId> = { story: "story", video: "video", game: "game", blocks: "blocks", audio: "music", image: "prompt", quest: "quest", robot: "robot" };
 
 export function KidsRemixTab({
   me,

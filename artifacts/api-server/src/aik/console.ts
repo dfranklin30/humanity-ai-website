@@ -26,12 +26,14 @@ export const MODELS: ModelSpec[] = [
   { id: "claude-opus-5-5", label: "Opus 5.5", blurb: "Deepest reasoning. Curriculum design, safety judgement, long documents.", tier: "frontier", maxTokens: 32000, outPerMTok: 75, roles: ["admin", "facilitator"] },
   { id: "claude-opus-5", label: "Opus 5", blurb: "Previous frontier model.", tier: "frontier", maxTokens: 32000, outPerMTok: 75, roles: ["admin", "facilitator"] },
   { id: "claude-fable-5-1", label: "Fable 5.1", blurb: "Mythos-tier with extra safeguards. Best writing.", tier: "frontier", maxTokens: 32000, outPerMTok: 75, roles: ["admin"], note: "Some queries are rerouted to Opus 5 by Anthropic's safeguards." },
-  { id: "claude-sonnet-5", label: "Sonnet 5", blurb: "The default. Session plans, game code, family letters.", tier: "balanced", maxTokens: 16000, outPerMTok: 15, roles: ["admin", "facilitator", "member"] },
+  { id: "claude-sonnet-5-6", label: "Sonnet 5.6", blurb: "The default. Session plans, game code, family letters.", tier: "balanced", maxTokens: 16000, outPerMTok: 15, roles: ["admin", "facilitator", "member"] },
+  { id: "claude-sonnet-5", label: "Sonnet 5", blurb: "Previous balanced model.", tier: "balanced", maxTokens: 16000, outPerMTok: 15, roles: ["admin", "facilitator", "member"] },
+  { id: "claude-haiku-5-5", label: "Haiku 5.5", blurb: "Fast and cheap.", tier: "fast", maxTokens: 8000, outPerMTok: 5, roles: ["admin", "facilitator", "member"] },
   { id: "claude-haiku-4-5-20251001", label: "Haiku 4.5", blurb: "Fast and cheap.", tier: "fast", maxTokens: 8000, outPerMTok: 5, roles: ["admin", "facilitator", "member"] },
   { id: "gpt-4o", label: "gpt-4o (Azure)", blurb: "In tenant. Used automatically when no Anthropic key is configured.", tier: "balanced", maxTokens: 8000, outPerMTok: 10, roles: ["admin", "facilitator", "member"] },
 ];
 const ANTHROPIC_ON = Boolean(process.env.AIK_ANTHROPIC_API_KEY);
-const DEFAULT_MODEL = ANTHROPIC_ON ? process.env.AIK_MODEL_DEFAULT ?? "claude-sonnet-5" : "gpt-4o";
+const DEFAULT_MODEL = ANTHROPIC_ON ? process.env.AIK_MODEL_DEFAULT ?? "claude-sonnet-5-6" : "gpt-4o";
 const modelsFor = (role: string) => MODELS.filter((m) => m.roles.includes(role) && (ANTHROPIC_ON || m.id === "gpt-4o"));
 
 /* ---------- ceilings ---------- */

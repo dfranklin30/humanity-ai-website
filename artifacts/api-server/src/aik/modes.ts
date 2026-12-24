@@ -10,6 +10,7 @@
 import { aikConfig } from "./config";
 import type { ModeId, ArtifactKind, RobotKit } from "./store";
 import { LANGUAGE_LABELS, LANGUAGE_TOPICS } from "./langdata";
+import { SNAP_FORMAT_PROMPT, SNAP_SPRITES } from "./snap";
 
 export type FieldDef = {
   key: string;
@@ -110,6 +111,35 @@ export const MODES: Record<ModeId, ModeDef> = {
       { label: "Catch the falling stars", values: { title: "Star Catcher", hero: "a smiling basket on wheels", good: "falling stars that sparkle", bad: "grumpy rain clouds", power: "a shield bubble that lasts 5 seconds", win: "you catch 30 stars", silly: "every tenth star is a tiny cat" } },
       { label: "Dodge the asteroids", values: { title: "Rocket Run", hero: "a little rocket with a red stripe", good: "fuel cans", bad: "tumbling asteroids", power: "a speed boost", win: "you reach the moon", silly: "the asteroids hum when they get close" } },
       { label: "Feed the hungry dragon", values: { title: "Dragon Diner", hero: "a hungry green dragon", good: "flying pancakes", bad: "spicy peppers", power: "a bib that blocks one pepper", win: "you eat 25 pancakes", silly: "the dragon hiccups fire when it is full" } },
+    ],
+  },
+  blocks: {
+    id: "blocks",
+    name: "Code Blocks",
+    emoji: "🧩",
+    tagline: "Snap blocks together. Make your sprite come alive.",
+    blurb: "Scratch-style coding: pick a sprite, say what it should do, and get a starter program made of real blocks. Drag, change and run it right here, then make it yours.",
+    artifactKind: "blocks",
+    interaction: "both",
+    chatGreeting: "I'm your Code Blocks helper. Stuck on why your sprite won't move, or want to add a score? Tell me what you're trying to do!",
+    chatPlaceholder: "How do I make it bounce off the edge?",
+    tier: "default",
+    needsApproval: false,
+    createFields: [
+      { key: "title", label: "Project name", hint: "Cat Chase, Rocket Dance", required: true, maxChars: 40 },
+      { key: "sprite", label: "My sprite is", hint: "pick one", required: true, choices: [...SNAP_SPRITES] },
+      { key: "does", label: "It should…", hint: "zoom around and bounce off the walls", required: true },
+      { key: "control", label: "I control it with", hint: "pick one", required: true, choices: ["arrow keys", "the space bar", "clicking it", "it runs by itself"] },
+      { key: "extra", label: "Something extra", hint: "it says Boing! when it bounces", required: false },
+    ],
+    changeHint: "Make it faster, add a score, draw a line as it moves, play a sound when I press space…",
+    maxTokens: 4000,
+    temperature: 0.5,
+    starters: [
+      { label: "Bounce around", values: { title: "Bouncy Cat", sprite: "🐱", does: "zooms around the stage and bounces off the edges", control: "it runs by itself", extra: "it says Boing! every time it bounces" } },
+      { label: "Drive with arrows", values: { title: "Rocket Pilot", sprite: "🚀", does: "flies where I steer it", control: "arrow keys", extra: "space bar makes it spin and play a sound" } },
+      { label: "Draw a shape", values: { title: "Spiral Pen", sprite: "🐝", does: "draws a colourful spiral with its pen", control: "it runs by itself", extra: "the pen changes colour every turn" } },
+      { label: "Catch the clicks", values: { title: "Click the Frog", sprite: "🐸", does: "jumps to a random spot every time I click it and counts my clicks in a score", control: "clicking it", extra: "it plays a pop sound on every click" } },
     ],
   },
   story: {
@@ -272,8 +302,8 @@ export const MODES: Record<ModeId, ModeDef> = {
     id: "robot",
     name: "Robotics Lab",
     emoji: "🤖",
-    tagline: "Invent a LEGO SPIKE robot. Build it and code it yourself.",
-    blurb: "Describe a robot's job. You get a build mission for your class's LEGO SPIKE set: build it step by step, code it yourself in the SPIKE app with hints when you need them, then test it.",
+    tagline: "Invent a LEGO SPIKE robot. Build it, code it, send it to the hub.",
+    blurb: "Describe a robot's job. You get a build mission for your class's LEGO SPIKE set: build it step by step, code it in blocks right here with hints when you need them, try it in the simulator, then send it to your hub over Bluetooth and test it for real.",
     artifactKind: "robot",
     interaction: "both",
     createFields: [
@@ -285,7 +315,7 @@ export const MODES: Record<ModeId, ModeDef> = {
       { key: "extra", label: "Something extra", hint: "it shows a heart on its lights", required: false },
     ],
     changeHint: "Make it go faster, add a sound when it stops, use the color sensor…",
-    chatGreeting: "Welcome to the Robotics Lab! Ask me how your LEGO SPIKE motors, sensors or Word Blocks work. Remember: batteries only, and a grown-up for tools.",
+    chatGreeting: "Welcome to the Robotics Lab! Ask me how your LEGO SPIKE motors, sensors or blocks work, or why the simulator did something odd. I can see the blocks in your Code Lab. Remember: batteries only, and a grown-up for tools.",
     chatPlaceholder: "How does the distance sensor know something is close?",
     tier: "default",
     maxTokens: 4000,
@@ -362,6 +392,11 @@ export const MODES: Record<ModeId, ModeDef> = {
  * screen would hold. "Surprise me" in the form picks one from each bank.
  * ------------------------------------------------------------------ */
 export const IDEAS: Partial<Record<ModeId, Record<string, string[]>>> = {
+  blocks: {
+    title: ["Bouncy Cat", "Rocket Pilot", "Spiral Pen", "Click the Frog", "Dancing Taco", "Star Chaser", "Penguin Patrol", "Rainbow Drawer", "Beep Bot", "Jumping Jelly", "Space Dodge", "Hungry Dino"],
+    does: ["zooms around and bounces off the edges", "follows my mouse pointer", "draws a square, then a triangle", "jumps to a random spot when clicked", "spins faster and faster", "dances to a tune of notes", "grows when I press up and shrinks when I press down", "says hello and waves when I click it", "draws a rainbow spiral", "counts how many times I click it", "runs away from the mouse", "walks to each corner of the stage"],
+    extra: ["it says Boing! when it bounces", "it plays a pop sound on every click", "it leaves a pen trail behind it", "the pen changes colour every turn", "it gets a little bigger each time", "a score goes up every click", "it changes costume when I press space", "it plays a tune at the end", "it hides and shows again", "it thinks Hmm... first", "it stamps a copy of itself every 10 steps", "it says the score out loud at the end", "it grows big when it reaches a corner"],
+  },
   game: {
     title: ["Star Catcher", "Pancake Panic", "Rocket Run", "Dragon Diner", "Jelly Jump", "Cookie Chase", "Moon Hop", "Sock Storm", "Bubble Bounce", "Taco Tower", "Penguin Dash", "Cloud Kingdom", "Robot Rescue", "Super Snail"],
     hero: ["a cat in a cape", "a round little robot", "a flying taco", "a brave penguin", "a smiling basket on wheels", "a tiny dragon", "a rocket with a face", "a skateboarding hedgehog", "a bouncing jelly", "a kid inventor with goggles", "a hungry monster who is very polite", "a snail with a jet pack", "a cloud with sunglasses", "a talking backpack"],
@@ -513,7 +548,7 @@ The child is starting a report or project and needs background. Give them a FIRS
 export type ValidatedInput =
   | { ok: true; kind: "create"; values: Record<string, string>; text: string }
   | { ok: true; kind: "change"; change: string; text: string }
-  | { ok: true; kind: "chat"; message: string; text: string; tool?: DeskTool; subject?: DeskSubject; coach?: RobotCoachRef }
+  | { ok: true; kind: "chat"; message: string; text: string; tool?: DeskTool; subject?: DeskSubject; coach?: RobotCoachRef; program?: string }
   | { ok: false; error: string };
 
 function clean(s: unknown, max: number): string {
@@ -536,7 +571,17 @@ export function validateInput(mode: ModeDef, kind: string, raw: any, opts?: { st
     const robotId = Number(raw?.coachRobot);
     const stepId = String(raw?.coachStep ?? "");
     const coach = mode.id === "robot" && Number.isInteger(robotId) && robotId > 0 && /^[bct]\d{1,2}$/.test(stepId) ? { robotId, stepId } : undefined;
-    return { ok: true, kind: "chat", message, text: message, tool, subject, coach };
+    // Code Blocks / Code Lab: the blocks on the child's screen, one per line, so the helper can read their program.
+    const programRaw = mode.id === "blocks" || mode.id === "robot" ? String(raw?.program ?? "") : "";
+    const program = programRaw
+      ? programRaw
+          .split("\n")
+          .map((l) => l.replace(/[^\x20-\x7e\u00a0-\uffff]/g, "").trimEnd().slice(0, 120))
+          .filter(Boolean)
+          .slice(0, 80)
+          .join("\n")
+      : undefined;
+    return { ok: true, kind: "chat", message, text: message, tool, subject, coach, program };
   }
   if (mode.interaction === "chat") return { ok: false, error: "This module is chat only." };
   if (kind === "change") {
@@ -612,14 +657,23 @@ export function robotMissionPrompt(kit: RobotKit): string {
   return `You are a friendly LEGO robotics coach for children aged 8–11.${COMMON_RULES}
 ${safety}
 ${KIT_FACTS[kit]}
-SPIKE is programmed with Word Blocks (LEGO's Scratch-style blocks) in the SPIKE app.
+SPIKE is programmed with Word Blocks (LEGO's Scratch-style blocks). The child builds the program in the Studio's own Code Lab, a block editor with the same blocks as the SPIKE app, runs it in a simulator and sends it to the hub over Bluetooth; some classes use the SPIKE app instead.
 ${SENSE_MAP}
 OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
 {"name": string, "job": string, "parts": [string x3-8], "safetyNote": string, "note": string,
  "mission": {"build": [{"do": string, "why": string, "check": string}], "code": [{"goal": string, "hints": [string, string, string], "blocks": [string]}], "test": [{"do": string, "expect": string}]}}
 - parts: the ${ROBOT_KIT_NAME[kit]} parts with their hub ports, e.g. "${kit === "spike_prime" ? "Large Hub" : "Small Hub"}", "${kit === "spike_prime" ? "2 medium motors on ports A and B" : "2 small motors on ports A and B"}".
 - note: one short sentence for the child: which hub button starts the program, or why you swapped a sensor.
-- Word Blocks read like: "when program starts", "set movement motors to A+B", "start moving forward", "move forward for 10 cm", "wait until C is closer than 10 cm", "stop moving", "A run clockwise for 1 rotations", "turn on [heart] for 2 seconds", "play beep 72 for 0.2 seconds", "forever", "if C is closer than 10 cm then", "wait 1 seconds".
+- THE BLOCKS IN THE CODE LAB (use ONLY these, with values filled in):
+  Events: "when program starts", "when left button pressed", "when right button pressed", "when hub shaken".
+  Movement: "set movement motors to A+B", "start moving forward", "start moving backward", "move forward for 10 cm", "move backward for 10 cm", "turn left 90 degrees", "turn right 90 degrees", "stop moving", "set movement speed to 50 %".
+  Motors: "A run clockwise for 1 rotations", "A run counterclockwise for 1 rotations", "A start motor clockwise", "A stop motor", "set A speed to 75 %".
+  Light: "turn on [heart] for 2 seconds" (pictures: heart, happy, sad, smile, silly, surprised, asleep, yes, no, arrow), "write Hi", "turn off pixels".
+  Sound: "play beep 72 for 0.2 seconds".
+  Control: "wait 1 seconds", "forever", "repeat 10", "if <> then", "if <> then else", "wait until <>", "stop".
+  Sensors (go inside the <> of if / wait until): "C is closer than 10 cm", "D color is red", "E is pressed", "left button pressed", "hub shaken", "D reflected light is darker than 50 %", and the number "C distance in cm".
+  Operators: "<", ">", "=", "and", "or", "not", "pick random 1 to 10".
+  Each sensor block names its port letter; each motor block names its port letter.
 ${MISSION_RULES("Word Blocks", "Events yellow, Motors blue, Movement pink, Light purple, Sound magenta, Control orange, Sensors light blue, Operators green, Variables orange")}`;
 }
 
@@ -655,7 +709,7 @@ For you only, not to be copied out: the block(s) for this step are ${c.blocks.ma
 HOW TO HELP:
 - Help them do it themselves. One small question or one small nudge per reply, under 60 words.
 - Build steps: ask what they see, then suggest one thing to check (the port letter on the hub, the cable pushed all the way in, which way the motor faces).
-- Code steps: ${mayName ? "you may name the block by its words, but let them find and drag it themselves" : "do NOT say the block's words yet. Point them to the palette by its colour, or tell them to tap the 💡 hint button"}. Never write out more than this step's block, never the whole program.
+- Code steps: ${mayName ? "you may name the block by its words, but let them find and drag it themselves" : "do NOT say the block's words yet. Point them to the palette by its colour, or tell them to tap the 💡 hint button"}. Never write out more than this step's block, never the whole program. The blocks live in the Code Lab under the mission (the same blocks as the SPIKE app); they can try the program in the simulator before sending it to the hub.
 - Test steps: ask exactly what happened, then suggest the ONE most likely thing to check first (wrong port letter, motor direction, sensor facing the wrong way, a block outside the forever loop, the program not started).
 - If they have tried a few times and are still stuck, suggest asking their facilitator. Never call it easy.`;
 }
@@ -663,6 +717,17 @@ HOW TO HELP:
 export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean; robot?: { kit: RobotKit } }): string {
   if (mode.id === "robot" && opts.robot) return robotMissionPrompt(opts.robot.kit);
   switch (mode.id) {
+    case "blocks":
+      return `You write first Scratch-style block programs for children aged 8–11. The program loads into a block editor (one sprite on a 480x360 stage) where the child drags, changes and runs it themselves. Your program is a STARTING POINT they will take apart, so it must be short, readable and do exactly what they asked.${COMMON_RULES}
+${SNAP_FORMAT_PROMPT}
+RULES FOR A GOOD STARTER PROGRAM:
+- 1 to 4 scripts, 3 to 14 blocks each, 25 blocks in all at most. A child should be able to read the whole thing on one screen.
+- "it runs by itself" → a "start" script with a forever or repeat loop. "arrow keys" → one script per arrow (key:up/down/left/right) that moves the sprite 10–20 steps or changes x/y. "the space bar" → a key:space script. "clicking it" → a "click" script.
+- Anything that loops forever must contain a bounce, a wait, or a small move so the sprite stays on the stage and the loop is visible.
+- Put one "say" with a friendly line in a sensible place; keep text under 25 characters.
+- Use a variable only when the child asked for a score or a count (set_var at start, change_var where it changes, and say it so they can see it).
+- "about": one sentence on what the program does, in kid words. "challenge": ONE small thing to try next that uses a block not yet in the program (e.g. "Add a pen_down block before the forever loop and watch it draw").
+- Never leave a field empty; never invent block names, keys, sounds or colours that are not in the lists above.`;
     case "video":
       return `You plan tiny animated movies for children. Each shot you plan is filmed separately by a text-to-video model, then the shots are cut together behind a title card with a narrator reading your descriptions.${COMMON_RULES}
 OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
@@ -806,8 +871,11 @@ OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
 }
 
 /** Persona for the "Ask the helper" chat inside form modules. */
-export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subject?: DeskSubject }, coach?: string): string {
+export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subject?: DeskSubject }, coach?: string, program?: string): string {
   if (mode.id === "robot" && coach) return chatSystemPrompt(mode, desk) + "\n\n" + coach;
+  if ((mode.id === "blocks" || mode.id === "robot") && program) {
+    return chatSystemPrompt(mode, desk) + `\n\nTHE CHILD'S PROGRAM RIGHT NOW, one block per line (nested blocks are indented). Read it before answering; point at the exact line when something is wrong, and name the block by its words:\n${program}`;
+  }
   if (mode.id === "homework") {
     const base = systemPrompt(mode, { soundEnabled: false });
     const tool = desk?.tool ?? "hint";
@@ -820,6 +888,7 @@ export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subjec
   }
   const focus: Record<string, string> = {
     game: "how simple browser games work (score, lives, movement, collisions, power-ups), and how to describe a change clearly so the game helper makes exactly that change",
+    blocks: "Scratch-style block coding in the Code Blocks editor: events (when green flag clicked, when key pressed, when this sprite clicked), motion (move, turn, go to, glide, if on edge bounce), looks (say, costume, size), sound (play note, play sound), pen (pen down/up, colour, erase all), control (wait, repeat, forever, if, if/else, wait until, repeat until), sensing (touching edge, key pressed, mouse down, mouse x/y, timer), operators and variables. Help them find the right block by its palette colour (Motion blue, Looks purple, Sound magenta, Pen green, Events yellow, Control orange, Sensing light blue, Operators green, Variables dark orange) and fix a program by reading it with them one block at a time. Give at most two blocks per reply and never the whole program",
     story: "story ideas: characters, settings, problems, funny or surprising endings, and how to describe a picture with three details",
     quest: "exploring the child's chosen topic with curiosity, always reminding them to check facts in a book or kid-safe site, and suggesting what to make next",
     robot: "how LEGO SPIKE motors, sensors, hub ports and Word Blocks work, and how to fix a robot that isn't behaving",

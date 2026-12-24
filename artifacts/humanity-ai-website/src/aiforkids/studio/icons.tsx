@@ -8,10 +8,11 @@ import type { ReactElement } from "react";
  * so a child learns "green is the game room" without reading anything.
  */
 
-export type RoomId = "game" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "lounge" | "arcade" | "portfolio" | "hub" | "gallery" | "advanced";
+export type RoomId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "lounge" | "arcade" | "portfolio" | "hub" | "gallery" | "advanced";
 
 export const ROOM_THEME: Record<RoomId, { accent: string; tile: string; ring: string; name: string }> = {
   game: { accent: "#16a34a", tile: "#dcfce7", ring: "ring-green-200", name: "Game Maker" },
+  blocks: { accent: "#f59e0b", tile: "#fef3c7", ring: "ring-amber-200", name: "Code Blocks" },
   story: { accent: "#ea580c", tile: "#ffedd5", ring: "ring-orange-200", name: "Story Maker" },
   prompt: { accent: "#db2777", tile: "#fce7f3", ring: "ring-pink-200", name: "Prompt Craft" },
   music: { accent: "#7c3aed", tile: "#ede9fe", ring: "ring-violet-200", name: "Music Maker" },
@@ -38,6 +39,18 @@ function Game() {
       <path {...S} d="M20 30v10M15 35h10" />
       <circle cx="43" cy="32" r="2.5" fill="currentColor" />
       <circle cx="49" cy="38" r="2.5" fill="currentColor" />
+    </g>
+  );
+}
+function Blocks() {
+  // Two puzzle-piece blocks snapped together, like a stack in the editor.
+  return (
+    <g>
+      <path d="M12 14h22v6a4 4 0 0 0 8 0v-6h10v16H42a4 4 0 0 0 0 8h10v16H12V38h6a4 4 0 0 0 0-8h-6z" fill="currentColor" opacity=".18" />
+      <path {...S} d="M12 14h22v6a4 4 0 0 0 8 0v-6h10v16H42a4 4 0 0 0 0 8h10v16H12V38h6a4 4 0 0 0 0-8h-6z" />
+      <path {...S} d="M12 30h40" opacity=".6" />
+      <circle cx="24" cy="22" r="2.5" fill="currentColor" />
+      <circle cx="30" cy="46" r="2.5" fill="currentColor" />
     </g>
   );
 }
@@ -198,7 +211,7 @@ function Advanced() {
   );
 }
 
-const DRAW: Record<RoomId, () => ReactElement> = { game: Game, story: Story, prompt: Prompt, music: Music, quest: Quest, video: Video, robot: Robot, homework: Homework, language: Language, lounge: Lounge, arcade: Arcade, portfolio: Portfolio, hub: Hub, gallery: Gallery, advanced: Advanced };
+const DRAW: Record<RoomId, () => ReactElement> = { game: Game, blocks: Blocks, story: Story, prompt: Prompt, music: Music, quest: Quest, video: Video, robot: Robot, homework: Homework, language: Language, lounge: Lounge, arcade: Arcade, portfolio: Portfolio, hub: Hub, gallery: Gallery, advanced: Advanced };
 
 /** A sticker: the icon on its pastel tile, in the room's colour. */
 export function RoomIcon({ id, size = 56, tile = true, className = "" }: { id: RoomId; size?: number; tile?: boolean; className?: string }) {
