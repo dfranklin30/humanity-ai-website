@@ -15,4 +15,21 @@ document
 // the real page (and its single <h1>).
 document.getElementById("prerender-content")?.remove();
 
+// After a deploy, a tab still running the previous build asks for chunk files
+// that no longer exist (e.g. the Code Blocks editor's Blockly chunk), and the
+// lazy import fails with "Failed to fetch dynamically imported module". Reload
+// once to pick up the new build instead of showing a dead "didn't load" panel.
+window.addEventListener("vite:preloadError", (event) => {
+  const key = "aik-reloaded-for-build";
+  try {
+    const stamp = sessionStorage.getItem(key);
+    if (stamp && Date.now() - Number(stamp) < 60_000) return; // already tried: let the error show
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    /* storage blocked: still reload once per page life */
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 createRoot(document.getElementById("root")!).render(<App />);

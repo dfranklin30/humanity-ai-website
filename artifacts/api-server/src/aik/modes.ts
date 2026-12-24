@@ -154,7 +154,7 @@ export const MODES: Record<ModeId, ModeDef> = {
     tier: "default",
     needsApproval: false,
     createFields: [
-      { key: "title", label: "Project name", hint: "Cat Chase, Rocket Dance", required: true, maxChars: 40 },
+      { key: "title", label: "Program name", hint: "Cat Chase, Rocket Dance", required: true, maxChars: 40 },
       { key: "sprite", label: "My sprite is", hint: "pick one", required: true, choices: [...SNAP_SPRITES] },
       { key: "does", label: "It should…", hint: "zoom around and bounce off the walls", required: true },
       { key: "control", label: "I control it with", hint: "pick one", required: true, choices: ["arrow keys", "the space bar", "clicking it", "it runs by itself"] },
