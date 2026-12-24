@@ -866,6 +866,21 @@ function StudyDeskBar({ tool, subject, onTool, onSubject }: { tool: DeskTool; su
   );
 }
 
+/** What a child walks out of each room with: one line instead of a paragraph on the hall card. */
+const MAKES: Partial<Record<ModeId, string>> = {
+  game: "🎮 You make: a game you can play",
+  blocks: "🧩 You make: a program you code yourself",
+  story: "📚 You make: a picture book that reads itself",
+  language: "🛂 You make: a book that teaches you new words",
+  prompt: "🎨 You make: a picture from your words",
+  music: "🎵 You make: a real song",
+  quest: "🧭 You make: a fact sheet or quiz you check",
+  video: "🎬 You make: a short movie",
+  robot: "🤖 You make: a LEGO robot you build and code",
+  homework: "📝 You get: help that teaches, not answers",
+  advanced: "🧪 You make: a website or an adventure",
+};
+
 function StudioHall({ modes, onOpen }: { modes: ModeDef[]; onOpen: (id: ModeId) => void }) {
   if (!modes.length) return <Card tone="tint">The rooms are getting ready. Try again in a moment!</Card>;
   return (
@@ -887,7 +902,7 @@ function StudioHall({ modes, onOpen }: { modes: ModeDef[]; onOpen: (id: ModeId) 
               <span className="mt-1 text-sm font-bold" style={{ color: theme.accent }}>
                 {m.tagline}
               </span>
-              <span className="mt-2 text-sm font-semibold leading-snug text-slate-600">{m.blurb}</span>
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{MAKES[m.id] ?? "something real"}</span>
               <span className="mt-4 inline-flex items-center gap-1 rounded-full px-4 py-2 text-sm font-black text-white transition group-hover:gap-2" style={{ background: theme.accent }}>
                 Go in <span aria-hidden="true">→</span>
               </span>
