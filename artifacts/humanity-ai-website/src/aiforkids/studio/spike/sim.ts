@@ -53,6 +53,8 @@ type Handler = (R: SimApi) => Promise<void>;
 
 export type SimApi = {
   on(event: string, fn: Handler): void;
+  /** Lights up the block about to run. */
+  hl(id: string): Promise<void>;
   tick(): Promise<void>;
   wait(secs: number): Promise<void>;
   setPair(pair: string): void;
@@ -110,6 +112,8 @@ export class RobotSim {
   log: string[] = [];
   onRunning: ((running: boolean) => void) | null = null;
   onChange: (() => void) | null = null;
+  onHighlight: ((id: string | null) => void) | null = null;
+  private lastHl: string | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -167,6 +171,10 @@ export class RobotSim {
     this.epoch++;
     this.robot.vl = this.robot.vr = 0;
     this.spinning.clear();
+    if (this.lastHl !== null) {
+      this.lastHl = null;
+      this.onHighlight?.(null);
+    }
   }
 
   reset() {
@@ -223,6 +231,10 @@ export class RobotSim {
       this.threads--;
       if (this.threads === 0) {
         this.onRunning?.(false);
+        if (this.lastHl !== null) {
+          this.lastHl = null;
+          this.onHighlight?.(null);
+        }
       }
     }
   }
@@ -449,6 +461,13 @@ export class RobotSim {
         const list = sim.handlers.get(event) ?? [];
         list.push(fn);
         sim.handlers.set(event, list);
+      },
+      async hl(id) {
+        alive();
+        if (sim.lastHl !== id) {
+          sim.lastHl = id;
+          sim.onHighlight?.(id);
+        }
       },
       async tick() {
         alive();
