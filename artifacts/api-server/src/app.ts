@@ -12,8 +12,18 @@ import { registerAikRoutes } from "./aik/routes";
 import { WebhookHandlers } from "./webhookHandlers";
 import { handleStripeDonationEvent } from "./donationFulfillment";
 import { APP_ROLE, KIDS_ORIGIN, isKidsPath } from "./role";
+import { canonicalUrlRedirects } from "./canonical";
 
 const app: Express = express();
+
+// Behind the Container Apps ingress: req.secure / req.ip come from the
+// X-Forwarded-* headers. (auth.ts sets this too; it must hold before the
+// redirects below run.)
+app.set("trust proxy", 1);
+
+// www → apex, kids-host pages that belong to the main site, trailing slashes.
+// First so that nothing renders a duplicate of a page (see canonical.ts).
+app.use(canonicalUrlRedirects);
 
 app.use(
   pinoHttp({

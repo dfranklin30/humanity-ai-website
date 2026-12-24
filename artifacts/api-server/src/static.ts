@@ -51,7 +51,11 @@ export function serveStatic(app: Express) {
 
   // index: false so "/" falls through to the handler below and gets the same
   // SEO meta and analytics injection as every other route.
-  app.use(express.static(distPath, { index: false }));
+  // redirect: false because public/aiforkids/ is a folder of PDFs: with the
+  // default, serve-static answered /aiforkids with a 301 to /aiforkids/, so
+  // the canonical page was never served at its own address ("Page with
+  // redirect" in Search Console).
+  app.use(express.static(distPath, { index: false, redirect: false }));
 
   app.use("/{*path}", async (req, res) => {
     try {
