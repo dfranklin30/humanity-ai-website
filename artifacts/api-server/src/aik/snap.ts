@@ -99,6 +99,19 @@ export type SnapBlock = { b: SnapBlockName; [field: string]: unknown };
 
 export type SnapScript = { when: SnapEvent; do: SnapBlock[] };
 
+/**
+ * A level is one small change the child makes to the program, checked by the
+ * editor against the blocks on screen (no model call): a number changed, a
+ * block added, an idea used. Three levels turn a starter program into a lesson.
+ */
+export type SnapCheck =
+  | { kind: "value"; block: SnapBlockName; field: string; op: ">=" | "<=" | "="; n: number }
+  | { kind: "has"; block: SnapBlockName; min?: number }
+  | { kind: "inside"; block: SnapBlockName; outer: SnapBlockName }
+  | { kind: "event"; event: SnapEvent }
+  | { kind: "var"; name?: string };
+export type SnapLevel = { goal: string; hint: string; check: SnapCheck };
+
 export type SnapProgram = {
   title: string;
   sprite: string;
@@ -108,6 +121,8 @@ export type SnapProgram = {
   challenge: string;
   /** One line about what the program does, read aloud and shown above the stage. */
   about: string;
+  /** Up to three levels, each one small change the editor can check. */
+  levels: SnapLevel[];
 };
 
 const MAX_BLOCKS = 120;
@@ -266,6 +281,12 @@ export function cleanSnapProgram(raw: unknown, fallbackTitle = "My program"): Sn
     if (scripts.length >= 6) break;
   }
   if (!scripts.length) return null;
+  const levels: SnapLevel[] = [];
+  for (const l of Array.isArray(o.levels) ? o.levels : []) {
+    const lv = cleanLevel(l);
+    if (lv) levels.push(lv);
+    if (levels.length >= 3) break;
+  }
   const sprite = String(o.sprite ?? "");
   return {
     title: text(o.title, 40) || fallbackTitle,
@@ -274,12 +295,47 @@ export function cleanSnapProgram(raw: unknown, fallbackTitle = "My program"): Sn
     scripts,
     challenge: text(o.challenge, 160),
     about: text(o.about, 160),
+    levels,
   };
+}
+
+const CHECK_FIELDS = new Set(["n", "x", "y", "secs", "dir", "note", "beats", "value", "by"]);
+
+function cleanLevel(raw: unknown): SnapLevel | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const c = (o.check && typeof o.check === "object" ? o.check : {}) as Record<string, unknown>;
+  const block = String(c.block ?? "") as SnapBlockName;
+  const known = block in SNAP_BLOCKS;
+  let check: SnapCheck | null = null;
+  switch (c.kind) {
+    case "value":
+      if (known && CHECK_FIELDS.has(String(c.field)) && Number.isFinite(Number(c.n))) check = { kind: "value", block, field: String(c.field), op: c.op === "<=" ? "<=" : c.op === "=" ? "=" : ">=", n: num(c.n, 0) };
+      break;
+    case "has":
+      if (known) check = { kind: "has", block, min: Math.max(1, Math.min(20, Math.round(num(c.min, 1)))) };
+      break;
+    case "inside": {
+      const outer = String(c.outer ?? "") as SnapBlockName;
+      if (known && ["repeat", "forever", "if", "if_else", "repeat_until"].includes(outer)) check = { kind: "inside", block, outer };
+      break;
+    }
+    case "event":
+      check = { kind: "event", event: oneOf(c.event, SNAP_EVENTS, "key:space") };
+      break;
+    case "var":
+      check = { kind: "var", ...(c.name ? { name: varName(c.name) } : {}) };
+      break;
+  }
+  if (!check) return null;
+  const goal = text(o.goal, 120);
+  if (!goal) return null;
+  return { goal, hint: text(o.hint, 160), check };
 }
 
 /** Every piece of human-readable text in a program, for safety screening and search. */
 export function snapProgramText(p: SnapProgram): string {
-  const out: string[] = [p.title, p.about, p.challenge];
+  const out: string[] = [p.title, p.about, p.challenge, ...p.levels.flatMap((l) => [l.goal, l.hint])];
   const walk = (stack: SnapBlock[]) => {
     for (const b of stack) {
       if (typeof b.text === "string") out.push(b.text);
@@ -441,7 +497,8 @@ export function snapProgramLines(p: SnapProgram): string[] {
 export const SNAP_FORMAT_PROMPT = `OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
 {"title": string, "sprite": one emoji from ${SNAP_SPRITES.join(" ")}, "backdrop": ${SNAP_BACKDROPS.map((b) => `"${b}"`).join(" | ")},
  "about": string, "challenge": string,
- "scripts": [{"when": ${SNAP_EVENTS.map((e) => `"${e}"`).join(" | ")}, "do": [Block, ...]}]}
+ "scripts": [{"when": ${SNAP_EVENTS.map((e) => `"${e}"`).join(" | ")}, "do": [Block, ...]}],
+ "levels": [{"goal": string, "hint": string, "check": Check} x3]}
 
 A Block is {"b": NAME, ...fields}. The blocks (NAME: fields):
 MOTION  move: n (steps) · turn_right: n (degrees) · turn_left: n · goto: x, y · glide: secs, x, y · point: dir (90 = right, 0 = up, -90 = left, 180 = down) · bounce (if on edge, bounce) · change_x: n · change_y: n · set_x: n · set_y: n
@@ -452,4 +509,10 @@ CONTROL wait: secs · repeat: n, do · forever: do · if: cond, do · if_else: c
 VARIABLES set_var: name, value · change_var: name, by
 The stage is 480 wide and 360 tall; x runs -240..240 and y runs -180..180; (0, 0) is the middle. The sprite starts at (0, 0) facing right (direction 90).
 A number field may instead be a value object: {"v": "reader", "what": ${SNAP_READERS.map((r) => `"${r}"`).join(" | ")}} · {"v": "random", "lo": 1, "hi": 10} · {"v": "var", "name": "score"} · {"v": "math", "op": "+"|"-"|"*"|"/"|"mod", "a": value, "b": value}.
+LEVELS: exactly three, in order, each ONE small change the child makes in the editor that the editor can check by itself. "goal" is what to do in kid words (under 15 words), "hint" says where to find it (palette colour + block words). Checks:
+ {"kind": "value", "block": NAME, "field": "n"|"x"|"y"|"secs"|"dir"|"note"|"beats"|"value"|"by", "op": ">="|"<="|"=", "n": number}  → a block of that type has that number (level 1 is always this: change a number already in the program, e.g. move 10 → at least 20)
+ {"kind": "has", "block": NAME, "min": 1}  → the program contains that block (level 2: add one block that is not in the program yet, e.g. a sound or a say)
+ {"kind": "inside", "block": NAME, "outer": "repeat"|"forever"|"if"|"if_else"|"repeat_until"}  → that block sits inside that C-block
+ {"kind": "event", "event": EVENT}  → a script starts with that event (level 3 often: add a "click" or "key:space" script)
+ {"kind": "var", "name": string}  → a variable with that name is set
 A cond is one of: {"c": "touching_edge"} · {"c": "touching_mouse"} · {"c": "mouse_down"} · {"c": "key", "key": ${SNAP_KEYS.map((k) => `"${k}"`).join(" | ")}} · {"c": "compare", "op": "<"|">"|"=", "a": value, "b": value} · {"c": "and"|"or", "a": cond, "b": cond} · {"c": "not", "a": cond}.`;

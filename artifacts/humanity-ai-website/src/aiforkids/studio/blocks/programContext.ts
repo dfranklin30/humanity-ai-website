@@ -21,3 +21,14 @@ export function readProgram(): string | undefined {
     return undefined;
   }
 }
+
+/** The Studio's "Ask the helper" chat, when a room with a helper is open: a block editor can send a question on the child's behalf. */
+let asker: ((text: string) => void) | null = null;
+export function setHelperAsker(fn: ((text: string) => void) | null): void {
+  asker = fn;
+}
+export function askHelper(text: string): boolean {
+  if (!asker) return false;
+  asker(text);
+  return true;
+}

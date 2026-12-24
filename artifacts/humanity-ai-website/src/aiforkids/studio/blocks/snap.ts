@@ -34,7 +34,48 @@ export type SnapCond =
 
 export type SnapBlock = { b: string; [field: string]: unknown };
 export type SnapScript = { when: SnapEvent; do: SnapBlock[] };
-export type SnapProgram = { title: string; sprite: string; backdrop: SnapBackdrop; scripts: SnapScript[]; challenge: string; about: string };
+export type SnapCheck =
+  | { kind: "value"; block: string; field: string; op: ">=" | "<=" | "="; n: number }
+  | { kind: "has"; block: string; min?: number }
+  | { kind: "inside"; block: string; outer: string }
+  | { kind: "event"; event: SnapEvent }
+  | { kind: "var"; name?: string };
+export type SnapLevel = { goal: string; hint: string; check: SnapCheck };
+export type SnapProgram = { title: string; sprite: string; backdrop: SnapBackdrop; scripts: SnapScript[]; challenge: string; about: string; levels: SnapLevel[] };
+
+/** Does the program on screen pass a level's check? Numbers inside expressions (random, variables) count as "changed" for value checks. */
+export function passesCheck(scripts: SnapScript[], check: SnapCheck): boolean {
+  const all: { b: SnapBlock; outer: string | null }[] = [];
+  const walk = (stack: SnapBlock[], outer: string | null) => {
+    for (const b of stack) {
+      all.push({ b, outer });
+      if (Array.isArray(b.do)) walk(b.do as SnapBlock[], b.b);
+      if (Array.isArray(b.else)) walk(b.else as SnapBlock[], b.b);
+    }
+  };
+  for (const s of scripts) walk(s.do, null);
+  switch (check.kind) {
+    case "value":
+      return all.some(({ b }) => {
+        if (b.b !== check.block) return false;
+        const v = b[check.field];
+        if (typeof v === "object" && v !== null) return true;
+        const n = Number(v);
+        if (!Number.isFinite(n)) return false;
+        return check.op === ">=" ? n >= check.n : check.op === "<=" ? n <= check.n : n === check.n;
+      });
+    case "has":
+      return all.filter(({ b }) => b.b === check.block).length >= (check.min ?? 1);
+    case "inside":
+      return all.some(({ b, outer }) => b.b === check.block && outer === check.outer);
+    case "event":
+      return scripts.some((s) => s.when === check.event && s.do.length > 0);
+    case "var":
+      return all.some(({ b }) => (b.b === "set_var" || b.b === "change_var") && (!check.name || String(b.name).toLowerCase() === check.name.toLowerCase()));
+    default:
+      return false;
+  }
+}
 
 export const EVENT_TEXT: Record<SnapEvent, string> = {
   start: "when green flag clicked",
@@ -54,7 +95,7 @@ export function parseSnapProgram(content: string): SnapProgram | null {
   try {
     const j = JSON.parse(content);
     if (!j || !Array.isArray(j.scripts)) return null;
-    return { title: String(j.title ?? ""), sprite: String(j.sprite ?? "🐱"), backdrop: (SNAP_BACKDROPS as readonly string[]).includes(j.backdrop) ? j.backdrop : "plain", scripts: j.scripts, challenge: String(j.challenge ?? ""), about: String(j.about ?? "") };
+    return { title: String(j.title ?? ""), sprite: String(j.sprite ?? "🐱"), backdrop: (SNAP_BACKDROPS as readonly string[]).includes(j.backdrop) ? j.backdrop : "plain", scripts: j.scripts, challenge: String(j.challenge ?? ""), about: String(j.about ?? ""), levels: Array.isArray(j.levels) ? j.levels.filter((l: SnapLevel) => l && l.goal && l.check) : [] };
   } catch {
     return null;
   }

@@ -443,3 +443,38 @@
 .aik-console__composer textarea, .aik-console__composer input { @apply min-h-[3rem] flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-violet-400 focus:outline-none; }
 .aik-notice { @apply rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200; }
 .aik-spinner { @apply inline-block h-4 w-4 animate-pulse rounded-full bg-slate-400; }
+
+/* Kids AI Studio block editors (Code Blocks, Robotics Lab Code Lab): editor beside the stage only when the
+   card itself is wide enough. A container query, because inside the Studio the card is a narrow column
+   even on a wide window. */
+.aik-lab {
+  container-type: inline-size;
+}
+.aik-lab-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+@container (min-width: 56rem) {
+  .aik-lab-grid {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+
+/* Kids AI Studio: a block lights up while it runs (Blockly's highlight class, Zelos renderer). */
+.aik-lab .blocklyHighlighted > .blocklyPath {
+  stroke: #facc15;
+  stroke-width: 4px;
+  filter: drop-shadow(0 0 6px #fde047);
+}
+/* A small burst when a level is done. */
+@keyframes aik-confetti {
+  0% { transform: translate(0, 0) scale(0.6) rotate(0deg); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(360deg); opacity: 0; }
+}
+.aik-confetti span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  animation: aik-confetti 900ms ease-out forwards;
+  pointer-events: none;
+}

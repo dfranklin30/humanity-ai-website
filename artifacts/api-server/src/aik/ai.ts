@@ -1157,6 +1157,11 @@ function mockText(opts: TextCallOptions): string {
         backdrop: "grass",
         about: "The cat zooms around the stage and bounces off the edges.",
         challenge: "Add a pen_down block before the forever loop and watch it draw its path.",
+        levels: [
+          { goal: "Make the cat move faster: change 10 steps to 25.", hint: "Tap the 10 in the blue “move 10 steps” block and type 25.", check: { kind: "value", block: "move", field: "n", op: ">=", n: 25 } },
+          { goal: "Add a pop sound when it bounces.", hint: "Sound (pink): drag “play sound pop” under “if on edge, bounce”.", check: { kind: "has", block: "sound", min: 1 } },
+          { goal: "Make the space bar do something new: add a say block to that script.", hint: "Looks (purple): drag “say Hello!” under “when space key pressed”.", check: { kind: "has", block: "say", min: 2 } },
+        ],
         scripts: [
           { when: "start", do: [{ b: "goto", x: 0, y: 0 }, { b: "say", text: "Here I go!", secs: 1 }, { b: "forever", do: [{ b: "move", n: 10 }, { b: "bounce" }, { b: "if", cond: { c: "touching_edge" }, do: [{ b: "say", text: "Boing!", secs: 0.3 }] }] }] },
           { when: "key:space", do: [{ b: "turn_right", n: 15 }, { b: "sound", name: "pop" }] },

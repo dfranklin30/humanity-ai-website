@@ -121,6 +121,8 @@ type Bubble = { text: string; kind: "say" | "think" } | null;
 /** What the generated program may call. One instance per running thread (see ThreadApi). */
 export type ThreadApi = {
   on(event: string, fn: Handler): void;
+  /** Called before every statement with the block's id: lights the block up, and in slow motion pauses there. */
+  hl(id: string): Promise<void>;
   tick(): Promise<void>;
   wait(secs: number): Promise<void>;
   move(n: number): Promise<void>;
@@ -177,6 +179,11 @@ export class Stage {
   onRunning: ((running: boolean) => void) | null = null;
   /** Called for a sprite click, a key, etc. so the UI can show what fired. */
   onEvent: ((event: string) => void) | null = null;
+  /** Called with the id of the block about to run (null when the program stops). */
+  onHighlight: ((id: string | null) => void) | null = null;
+  /** Slow motion: pause on every block so a child can follow along. */
+  slow = false;
+  private lastHl: string | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -243,6 +250,10 @@ export class Stage {
   stopAll(): void {
     this.epoch++;
     this.sprite.bubble = null;
+    if (this.lastHl !== null) {
+      this.lastHl = null;
+      this.onHighlight?.(null);
+    }
   }
 
   /** Back to the middle, facing right, pen up, variables kept (Scratch keeps them too). */
@@ -251,6 +262,11 @@ export class Stage {
     this.sprite = { x: 0, y: 0, dir: 90, size: 100, costume: costume ?? this.sprite.costume, visible: true, bubble: null, penDown: false, penColor: "#3b82f6" };
     if (backdrop) this.backdrop = backdrop;
     this.pg.clearRect(0, 0, STAGE_W, STAGE_H);
+  }
+
+  /** A little fanfare (a level done). */
+  fanfare(): void {
+    this.playPreset("tada");
   }
 
   /** Keyboard focus to the stage, so keys reach the program. */
@@ -279,7 +295,13 @@ export class Stage {
       if (err !== STOP) console.warn("[blocks] script error", err);
     } finally {
       this.threads--;
-      if (this.threads === 0) this.onRunning?.(false);
+      if (this.threads === 0) {
+        this.onRunning?.(false);
+        if (this.lastHl !== null) {
+          this.lastHl = null;
+          this.onHighlight?.(null);
+        }
+      }
     }
   }
 
@@ -521,6 +543,14 @@ export class Stage {
         const list = stage.handlers.get(event) ?? [];
         list.push(fn);
         stage.handlers.set(event, list);
+      },
+      async hl(id) {
+        alive();
+        if (stage.lastHl !== id) {
+          stage.lastHl = id;
+          stage.onHighlight?.(id);
+        }
+        if (stage.slow) await api.wait(0.4);
       },
       async tick() {
         alive();
