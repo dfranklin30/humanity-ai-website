@@ -196,7 +196,7 @@ type Cond =
   | { k: "logic"; op: string; a: Cond; b: Cond }
   | { k: "not"; a: Cond }
   | { k: "false" };
-type Node = { t: string; [f: string]: unknown; do?: Node[]; else?: Node[]; cond?: Cond };
+type Node = { t: string; id?: string; [f: string]: unknown; do?: Node[]; else?: Node[]; cond?: Cond };
 export type Hat = { when: "start" | "button:left" | "button:right" | "shaken"; body: Node[] };
 export type SpikeProgram = { hats: Hat[] };
 
@@ -247,7 +247,7 @@ function readStack(first: BlocklyNS.Block | null): Node[] {
   const out: Node[] = [];
   for (let b = first; b; b = b.getNextBlock()) {
     const n = readNode(b);
-    if (n) out.push(n);
+    if (n) out.push({ ...n, id: b.id });
   }
   return out;
 }
@@ -647,6 +647,8 @@ function jsBody(nodes: Node[], ind: string): string[] {
   const out: string[] = [];
   const q = JSON.stringify;
   for (const n of nodes) {
+    // The simulator lights up the block that is running.
+    if (n.id) out.push(`${ind}await R.hl(${q(n.id)});`);
     switch (n.t) {
       case "set_pair":
         out.push(`${ind}R.setPair(${q(n.pair)});`);

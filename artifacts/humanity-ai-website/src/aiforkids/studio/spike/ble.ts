@@ -120,9 +120,27 @@ export type HubInfo = { firmware: string; rpc: string; maxPacket: number; maxMes
 
 export type HubStatus = "off" | "connecting" | "ready" | "uploading" | "running" | "error";
 
+/** One thing plugged into a port, as the hub reports it a few times a second. */
+export type PortDevice =
+  | { kind: "motor"; angle: number; speed: number; position: number }
+  | { kind: "force"; value: number; pressed: boolean }
+  | { kind: "color"; color: string; reflection: number; rgb: [number, number, number] }
+  | { kind: "distance"; cm: number | null }
+  | { kind: "matrix" };
+
+export type HubLive = {
+  at: number;
+  battery: number | null;
+  ports: Partial<Record<"A" | "B" | "C" | "D" | "E" | "F", PortDevice>>;
+  tilt: { yaw: number; pitch: number; roll: number } | null;
+  /** 5x5 light matrix brightness 0-100, row by row (Prime). */
+  matrix: number[] | null;
+};
+
 export type HubEvents = {
   status: (s: HubStatus, detail?: string) => void;
   console: (line: string) => void;
+  live: (live: HubLive) => void;
 };
 
 /** Whether this browser can do Web Bluetooth at all. */
@@ -179,12 +197,17 @@ export class SpikeHub {
         product: dv.getUint16(15, true),
       };
       this.setStatus("ready");
+      // Ask the hub to report its ports, sensors and battery a few times a second.
+      await this.request(MSG.deviceNotificationRequest, u16(250), 0x29, 3000).catch(() => undefined);
       return this.info;
     } catch (err) {
       this.setStatus("error", friendly(err));
       throw err;
     }
   }
+
+  /** The last live report, if the hub has sent one. */
+  live: HubLive | null = null;
 
   get connected(): boolean {
     return Boolean(this.device?.gatt?.connected && this.rx && this.tx);
@@ -308,8 +331,102 @@ export class SpikeHub {
       if (text.trim()) this.listeners.console?.(text);
     } else if (id === MSG.programFlowNotification) {
       if (msg[1] === 1 && this.status === "running") this.setStatus("ready", "The program finished.");
+    } else if (id === MSG.deviceNotification) {
+      const live = parseDeviceNotification(msg);
+      if (live) {
+        this.live = live;
+        this.listeners.live?.(live);
+      }
     }
   }
+}
+
+function u16(n: number): Uint8Array {
+  const out = new Uint8Array(2);
+  new DataView(out.buffer).setUint16(0, n, true);
+  return out;
+}
+
+const PORT_NAMES = ["A", "B", "C", "D", "E", "F"] as const;
+const COLOR_NAMES: Record<number, string> = { 0: "black", 1: "magenta", 2: "purple", 3: "blue", 4: "azure", 5: "turquoise", 6: "green", 7: "yellow", 8: "orange", 9: "red", 10: "white" };
+
+/**
+ * DeviceNotification (0x3C): a u16 size, then one record per device, each
+ * starting with a type byte. Field layouts follow LEGO's published message
+ * table; anything we do not recognise ends the parse rather than guessing.
+ */
+export function parseDeviceNotification(msg: Uint8Array): HubLive | null {
+  if (msg.length < 3) return null;
+  const dv = new DataView(msg.buffer, msg.byteOffset, msg.byteLength);
+  const live: HubLive = { at: Date.now(), battery: null, ports: {}, tilt: null, matrix: null };
+  let i = 3;
+  const port = (p: number) => PORT_NAMES[p];
+  while (i < msg.length) {
+    const type = msg[i];
+    switch (type) {
+      case 0x00: // battery: level u8
+        if (i + 2 > msg.length) return live;
+        live.battery = msg[i + 1];
+        i += 2;
+        break;
+      case 0x01: // IMU: up face u8, yaw face u8, yaw/pitch/roll i16, accel xyz i16, gyro xyz i16
+        if (i + 21 > msg.length) return live;
+        live.tilt = { yaw: dv.getInt16(i + 3, true), pitch: dv.getInt16(i + 5, true), roll: dv.getInt16(i + 7, true) };
+        i += 21;
+        break;
+      case 0x02: // 5x5 matrix: 25 bytes
+        if (i + 26 > msg.length) return live;
+        live.matrix = Array.from(msg.subarray(i + 1, i + 26));
+        i += 26;
+        break;
+      case 0x0a: {
+        // motor: port u8, device type u8, absolute position i16, power i16, speed i8, position i32
+        if (i + 12 > msg.length) return live;
+        const p = port(msg[i + 1]);
+        if (p) live.ports[p] = { kind: "motor", angle: dv.getInt16(i + 3, true), speed: dv.getInt8(i + 7), position: dv.getInt32(i + 8, true) };
+        i += 12;
+        break;
+      }
+      case 0x0b: {
+        // force sensor: port u8, value u8, pressed u8
+        if (i + 4 > msg.length) return live;
+        const p = port(msg[i + 1]);
+        if (p) live.ports[p] = { kind: "force", value: msg[i + 2], pressed: msg[i + 3] !== 0 };
+        i += 4;
+        break;
+      }
+      case 0x0c: {
+        // color sensor: port u8, color i8, red u16, green u16, blue u16
+        if (i + 9 > msg.length) return live;
+        const p = port(msg[i + 1]);
+        const c = dv.getInt8(i + 2);
+        const rgb: [number, number, number] = [dv.getUint16(i + 3, true), dv.getUint16(i + 5, true), dv.getUint16(i + 7, true)];
+        if (p) live.ports[p] = { kind: "color", color: c < 0 ? "none" : COLOR_NAMES[c] ?? "unknown", reflection: Math.round(Math.min(100, (rgb[0] + rgb[1] + rgb[2]) / 30.72)), rgb };
+        i += 9;
+        break;
+      }
+      case 0x0d: {
+        // distance sensor: port u8, distance i16 (mm, -1 = nothing)
+        if (i + 4 > msg.length) return live;
+        const p = port(msg[i + 1]);
+        const mm = dv.getInt16(i + 2, true);
+        if (p) live.ports[p] = { kind: "distance", cm: mm < 0 ? null : Math.round(mm / 10) };
+        i += 4;
+        break;
+      }
+      case 0x0e: {
+        // 3x3 color matrix: port u8, 9 bytes
+        if (i + 11 > msg.length) return live;
+        const p = port(msg[i + 1]);
+        if (p) live.ports[p] = { kind: "matrix" };
+        i += 11;
+        break;
+      }
+      default:
+        return live;
+    }
+  }
+  return live;
 }
 
 function friendly(err: unknown): string {
