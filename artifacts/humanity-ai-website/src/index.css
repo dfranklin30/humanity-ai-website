@@ -443,3 +443,19 @@
 .aik-console__composer textarea, .aik-console__composer input { @apply min-h-[3rem] flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-violet-400 focus:outline-none; }
 .aik-notice { @apply rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200; }
 .aik-spinner { @apply inline-block h-4 w-4 animate-pulse rounded-full bg-slate-400; }
+
+/* Kids AI Studio block editors (Code Blocks, Robotics Lab Code Lab): editor beside the stage only when the
+   card itself is wide enough. A container query, because inside the Studio the card is a narrow column
+   even on a wide window. */
+.aik-lab {
+  container-type: inline-size;
+}
+.aik-lab-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+@container (min-width: 56rem) {
+  .aik-lab-grid {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}

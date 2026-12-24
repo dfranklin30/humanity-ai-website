@@ -350,9 +350,10 @@ function Editor({ artifactId, program, title }: { artifactId: number; program: S
   }
 
   return (
-    <div className="space-y-3" data-testid="blocks-studio">
+    <div className="aik-lab space-y-3" data-testid="blocks-studio">
       {program.about && <p className="text-base font-semibold text-slate-800">🧩 {program.about}</p>}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      {/* Side by side only when this card itself is wide enough (container query), not the window: inside the Studio the card is a column. */}
+      <div className="aik-lab-grid">
         <div className="relative min-h-[460px] overflow-hidden rounded-2xl ring-2 ring-slate-200">
           <div ref={hostRef} className="absolute inset-0" data-testid="blocks-editor" />
           {status === "loading" && <div className="absolute inset-0 flex items-center justify-center bg-white/80 text-sm font-bold text-slate-600">Getting the blocks ready…</div>}

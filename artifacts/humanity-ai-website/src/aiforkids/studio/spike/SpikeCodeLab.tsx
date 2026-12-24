@@ -146,7 +146,7 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
   }, [status, tab]);
 
   return (
-    <div className="space-y-3" data-testid="spike-code-lab">
+    <div className="aik-lab space-y-3" data-testid="spike-code-lab">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-black uppercase tracking-wide text-amber-800">💻 Code Lab · LEGO {ROBOT_KIT_LABEL[kit]}</p>
         <div className="flex gap-1 rounded-full bg-amber-100 p-1" role="tablist">
@@ -163,7 +163,7 @@ export function SpikeCodeLab({ artifactId, title, kit, defaultTab = "sim" }: { a
           ))}
         </div>
       </div>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <div className="aik-lab-grid">
         <div className="relative min-h-[440px] overflow-hidden rounded-2xl ring-2 ring-amber-200">
           <div ref={hostRef} className="absolute inset-0" data-testid="spike-editor" />
           {status === "loading" && <div className="absolute inset-0 flex items-center justify-center bg-white/80 text-sm font-bold text-slate-600">Getting the blocks ready…</div>}
