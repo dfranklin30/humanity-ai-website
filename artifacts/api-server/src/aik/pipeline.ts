@@ -12,7 +12,7 @@ import { aikConfig, isMusicConfigured } from "./config";
 import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
 import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, robotCoachPrompt, type ModeDef, type DeskTool, type DeskSubject, type RobotCoachRef, type RobotCoachStep } from "./modes";
-import { cleanSnapProgram, snapProgramText, verifySnapProgram } from "./snap";
+import { cleanSnapProgram, snapProgramText, verifySnapProgram, SNAP_SPRITES } from "./snap";
 import { agentAnswerPrompt, agentPlanPrompt, agentText, cleanAgentSpec, cleanPlan, runTool, TOOL_TEXT, type AgentSpec, type AgentTurn } from "./agent";
 import { LINGO_TERMS } from "./modes";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
@@ -1567,6 +1567,9 @@ async function buildArtifact(
     const j = extractJson<unknown>(raw);
     const program = j ? cleanSnapProgram(j, fallbackTitle) : null;
     if (!program) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+    // The sprite is the child's pick, not the model's: keep it when they chose one from the list.
+    const chosen = input.kind === "create" ? String(input.values.sprite ?? "") : "";
+    if ((SNAP_SPRITES as readonly string[]).includes(chosen)) program.sprite = chosen;
     const repairs = verifySnapProgram(program);
     const out = await screenOutputText(snapProgramText(program));
     if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
