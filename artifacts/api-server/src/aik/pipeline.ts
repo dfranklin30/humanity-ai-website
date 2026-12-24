@@ -12,7 +12,7 @@ import { aikConfig, isMusicConfigured } from "./config";
 import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
 import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, robotCoachPrompt, type ModeDef, type DeskTool, type DeskSubject, type RobotCoachRef, type RobotCoachStep } from "./modes";
-import { cleanSnapProgram, snapProgramText } from "./snap";
+import { cleanSnapProgram, snapProgramText, verifySnapProgram } from "./snap";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
 import { sendCareAlert } from "./mail";
 import { forgeGame, refineJson, type ForgeStep } from "./forge";
@@ -1472,6 +1472,7 @@ async function buildArtifact(
     const j = extractJson<unknown>(raw);
     const program = j ? cleanSnapProgram(j, fallbackTitle) : null;
     if (!program) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+    const repairs = verifySnapProgram(program);
     const out = await screenOutputText(snapProgramText(program));
     if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
     program.title = stripLinks(program.title);
@@ -1480,7 +1481,7 @@ async function buildArtifact(
     const blockCount = JSON.stringify(program.scripts).split('"b":').length - 1;
     return {
       ok: true,
-      artifact: { kind: "blocks", title: program.title, content: JSON.stringify(program), mime: "application/json", summary: program.about || `${blockCount} blocks`, approved: true, kidNote: program.challenge ? `Try next: ${program.challenge}` : undefined },
+      artifact: { kind: "blocks", title: program.title, content: JSON.stringify(program), mime: "application/json", summary: program.about || `${blockCount} blocks`, approved: true, kidNote: [program.levels.length ? `${program.levels.length} levels to beat.` : program.challenge ? `Try next: ${program.challenge}` : "", repairs.length ? `(The helper ${repairs.join(", and ")}.)` : ""].filter(Boolean).join(" ") || undefined },
     };
   }
 

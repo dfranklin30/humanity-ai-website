@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanSnapProgram, snapProgramLines, snapProgramText } from "./snap";
+import { cleanSnapProgram, snapProgramLines, snapProgramText, verifySnapProgram } from "./snap";
 import { getMode, systemPrompt } from "./modes";
 
 const raw = {
@@ -61,4 +61,29 @@ test("the Code Blocks room is a form room with a format prompt", () => {
   assert.match(sys, /OUTPUT FORMAT/);
   assert.match(sys, /"when": "start"/);
   assert.match(sys, /pen_down/);
+});
+
+test("a program with no start script is repaired to run, and free levels are tightened", () => {
+  const p = cleanSnapProgram(
+    {
+      title: "Clicky",
+      sprite: "🐸",
+      scripts: [
+        { when: "click", do: [{ b: "forever", do: [{ b: "set_var", name: "n", value: 1 }] }] },
+        { when: "key:space", do: [{ b: "sound", name: "pop" }] },
+      ],
+      levels: [
+        { goal: "free", hint: "", check: { kind: "has", block: "sound" } },
+        { goal: "nope", hint: "", check: { kind: "value", block: "move", field: "n", op: ">=", n: 20 } },
+        { goal: "real", hint: "", check: { kind: "event", event: "key:up" } },
+      ],
+    },
+    "x",
+  )!;
+  const fixes = verifySnapProgram(p);
+  assert.equal(p.scripts[0].when, "start");
+  assert.ok(p.scripts[0].do.some((b) => b.b === "say" && b.text === "Click me!"));
+  assert.ok((p.scripts[1].do[0].do as { b: string }[]).some((b) => b.b === "wait"));
+  assert.equal(fixes.length, 2);
+  assert.deepEqual(p.levels.map((l) => l.check), [{ kind: "has", block: "sound", min: 2 }, { kind: "event", event: "key:up" }]);
 });
