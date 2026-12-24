@@ -275,6 +275,19 @@ export function representation(a: Pick<ArtifactRow, "kind" | "title" | "content"
     add("Topic", q?.title ?? a.title);
     (q?.items ?? []).forEach((it: any, i: number) => add(`${i + 1}`, [it?.text, it?.answer].filter(Boolean).join(" — ")));
     add("Next idea", q?.nextIdea);
+  } else if (a.kind === "lingo") {
+    const l = safeJson(a.content);
+    add("AI word", l?.term);
+    add("Title", l?.title ?? a.title);
+    add("What it means", l?.kidDefinition);
+    (l?.pages ?? []).forEach((p: any, i: number) => add(`Page ${i + 1}`, p?.text));
+  } else if (a.kind === "agent") {
+    const ag = safeJson(a.content);
+    add("Agent", ag?.name ?? a.title);
+    add("Job", ag?.job);
+    add("Personality", ag?.personality);
+    add("Rule", ag?.rule);
+    if (Array.isArray(ag?.notebook)) add("Notebook", ag.notebook.slice(0, 6).join(" / "));
   } else if (a.kind === "blocks") {
     const p = safeJson(a.content);
     add("Program", p?.title ?? a.title);
@@ -353,7 +366,7 @@ export function filesOf(a: Pick<ArtifactRow, "id" | "kind" | "title" | "content"
     push("Portrait", mediaUrl(id, h?.portrait), "image");
     push(`Voice sample${h?.voice?.name ? ` (${h.voice.name})` : ""}`, mediaUrl(id, h?.sample), "audio");
   }
-  if (a.kind === "quest" || a.kind === "robot" || a.kind === "adventure" || a.kind === "blocks") push("Data (JSON)", `${API}/artifacts/${id}/download`, "json");
+  if (a.kind === "quest" || a.kind === "robot" || a.kind === "adventure" || a.kind === "blocks" || a.kind === "lingo" || a.kind === "agent") push("Data (JSON)", `${API}/artifacts/${id}/download`, "json");
   push("The words (text)", `${API}/artifacts/${id}/words.txt`, "text");
   return out;
 }
@@ -363,7 +376,7 @@ export function filesOf(a: Pick<ArtifactRow, "id" | "kind" | "title" | "content"
  * ------------------------------------------------------------------ */
 
 /** Tools a piece can be remixed into. Study Desk is a conversation, not a product. */
-export const REMIX_TOOLS: ModeId[] = ["story", "language", "video", "game", "blocks", "music", "prompt", "quest", "robot"];
+export const REMIX_TOOLS: ModeId[] = ["story", "language", "video", "game", "blocks", "music", "prompt", "quest", "robot", "lingo", "agent"];
 
 function fitChoice(v: string, choices: string[]): string {
   const low = v.toLowerCase();

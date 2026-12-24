@@ -516,3 +516,99 @@ LEVELS: exactly three, in order, each ONE small change the child makes in the ed
  {"kind": "event", "event": EVENT}  → a script starts with that event (level 3 often: add a "click" or "key:space" script)
  {"kind": "var", "name": string}  → a variable with that name is set
 A cond is one of: {"c": "touching_edge"} · {"c": "touching_mouse"} · {"c": "mouse_down"} · {"c": "key", "key": ${SNAP_KEYS.map((k) => `"${k}"`).join(" | ")}} · {"c": "compare", "op": "<"|">"|"=", "a": value, "b": value} · {"c": "and"|"or", "a": cond, "b": cond} · {"c": "not", "a": cond}.`;
+
+
+/* ------------------------------------------------------------------ *
+ * Does it run? Repairs that make a loadable program a working one.
+ * ------------------------------------------------------------------ */
+
+function countBlocks(scripts: SnapScript[], name: string): number {
+  let n = 0;
+  const walk = (stack: SnapBlock[]) => {
+    for (const b of stack) {
+      if (b.b === name) n++;
+      if (Array.isArray(b.do)) walk(b.do as SnapBlock[]);
+      if (Array.isArray(b.else)) walk(b.else as SnapBlock[]);
+    }
+  };
+  scripts.forEach((s) => walk(s.do));
+  return n;
+}
+
+function levelPasses(scripts: SnapScript[], check: SnapCheck): boolean {
+  const all: { b: SnapBlock; outer: string | null }[] = [];
+  const walk = (stack: SnapBlock[], outer: string | null) => {
+    for (const b of stack) {
+      all.push({ b, outer });
+      if (Array.isArray(b.do)) walk(b.do as SnapBlock[], b.b);
+      if (Array.isArray(b.else)) walk(b.else as SnapBlock[], b.b);
+    }
+  };
+  scripts.forEach((s) => walk(s.do, null));
+  switch (check.kind) {
+    case "value":
+      return all.some(({ b }) => {
+        if (b.b !== check.block) return false;
+        const v = b[check.field];
+        if (typeof v === "object" && v !== null) return true;
+        const n = Number(v);
+        return Number.isFinite(n) && (check.op === ">=" ? n >= check.n : check.op === "<=" ? n <= check.n : n === check.n);
+      });
+    case "has":
+      return all.filter(({ b }) => b.b === check.block).length >= (check.min ?? 1);
+    case "inside":
+      return all.some(({ b, outer }) => b.b === check.block && outer === check.outer);
+    case "event":
+      return scripts.some((s) => s.when === check.event && s.do.length > 0);
+    case "var":
+      return all.some(({ b }) => (b.b === "set_var" || b.b === "change_var") && (!check.name || String(b.name).toLowerCase() === check.name.toLowerCase()));
+  }
+}
+
+/**
+ * Makes sure a program a child is about to get actually does something when
+ * they press the flag, and that its levels are real work:
+ *  - no "start" script → one is added that sets the scene and says how to begin;
+ *  - a forever/repeat loop with nothing that moves, draws, says or waits gets a
+ *    wait, so it is visible instead of a silent spin;
+ *  - a "value" level whose block is not in the program is dropped;
+ *  - a level the starter program already passes is tightened ("has" → one more
+ *    than there is) or dropped, so a star is never free.
+ * Returns what was repaired, in kid words, for the note under the result.
+ */
+export function verifySnapProgram(p: SnapProgram): string[] {
+  const fixes: string[] = [];
+  if (!p.scripts.some((s) => s.when === "start")) {
+    const events = p.scripts.map((s) => s.when);
+    const hint = events.includes("click") ? "Click me!" : events.some((e) => /^key:(up|down|left|right)$/.test(e)) ? "Use the arrow keys!" : events.includes("key:space") ? "Press space!" : events.find((e) => e.startsWith("key:")) ? `Press ${events.find((e) => e.startsWith("key:"))!.slice(4)}!` : "Hello!";
+    p.scripts.unshift({ when: "start", do: [{ b: "goto", x: 0, y: 0 }, { b: "show" }, { b: "say", text: hint, secs: 0 }] });
+    fixes.push("added a green-flag script so Go does something");
+  }
+  const VISIBLE = new Set(["move", "turn_right", "turn_left", "goto", "glide", "change_x", "change_y", "set_x", "set_y", "say", "think", "costume", "size_change", "size_set", "show", "hide", "note", "sound", "stamp", "wait", "pen_clear", "if", "if_else", "wait_until", "repeat_until", "repeat", "forever", "stop"]);
+  const walk = (stack: SnapBlock[]) => {
+    for (const b of stack) {
+      if ((b.b === "forever" || b.b === "repeat") && Array.isArray(b.do)) {
+        const inner = b.do as SnapBlock[];
+        if (!inner.some((x) => VISIBLE.has(x.b))) {
+          inner.push({ b: "wait", secs: 0.1 });
+          fixes.push("put a wait in a loop that had nothing to show");
+        }
+      }
+      if (Array.isArray(b.do)) walk(b.do as SnapBlock[]);
+      if (Array.isArray(b.else)) walk(b.else as SnapBlock[]);
+    }
+  };
+  p.scripts.forEach((s) => walk(s.do));
+  p.levels = p.levels.filter((l) => {
+    if (l.check.kind === "value" && countBlocks(p.scripts, l.check.block) === 0) return false;
+    if (levelPasses(p.scripts, l.check)) {
+      if (l.check.kind === "has") {
+        l.check.min = countBlocks(p.scripts, l.check.block) + 1;
+        return true;
+      }
+      return false;
+    }
+    return true;
+  });
+  return fixes;
+}

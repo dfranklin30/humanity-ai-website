@@ -1150,6 +1150,45 @@ function mockText(opts: TextCallOptions): string {
           { id: "p5", text: "You follow the yip to a glowing pool. The puppy splashes out, shakes water everywhere, and leads you home.", choices: [] },
         ],
       });
+    case "lingo":
+      return JSON.stringify({
+        term: "RAG",
+        title: "Pip Checks the Book",
+        kidDefinition: "The AI looks things up in notes first, then answers.",
+        pages: [
+          { text: "Pip the owl ran the biggest library on the moon. Every visitor had a question.", scene: "an owl at a huge desk" },
+          { text: "A rabbit asked, 'How many rings does Saturn have?' Pip did not guess.", scene: "a rabbit asking" },
+          { text: "Pip flew to the shelf, found the planet book and read the page.", scene: "owl flying to a shelf" },
+          { text: "Once, Pip answered without looking and said Saturn had a hundred moons made of cheese. Everyone laughed.", scene: "embarrassed owl" },
+          { text: "Looking it up first, then answering: that is RAG.", scene: "owl holding up a book" },
+        ],
+        realExample: "A homework helper that reads your class notes before it answers is using RAG.",
+        check: [
+          { q: "What does Pip do before answering?", options: ["Looks it up in a book", "Guesses fast", "Asks the rabbit"], answer: 0, why: "RAG means retrieve first, then answer." },
+          { q: "What went wrong on page 4?", options: ["Pip answered without looking", "The book was lost", "The rabbit left"], answer: 0, why: "Without looking things up, an AI can make things up." },
+          { q: "RAG stands for…", options: ["Retrieval-Augmented Generation", "Really Awesome Guessing", "Rabbit And Goose"], answer: 0, why: "Retrieve, then generate." },
+        ],
+        tryIt: "In Agent Maker, pick the notebook tool and watch your agent look things up.",
+      });
+    case "agent":
+      return JSON.stringify({
+        name: "Captain Plan",
+        job: "helps me plan a birthday party for 8 friends",
+        personality: "cheerful and super organised",
+        rule: "it always asks a grown-up before spending money",
+        greeting: "Ahoy! I'm Captain Plan, your party planner. What kind of party are we dreaming up?",
+        notebook: ["A large pizza has 8 slices.", "Eight kids usually eat about two slices each.", "Musical chairs needs one chair fewer than players.", "A party for 8 works well with 3 games and one cake.", "Balloons: about 3 per child is plenty.", "A treasure hunt needs 5 or 6 clues."],
+        tryAsking: ["How many pizzas for 8 friends?", "Remember that the party is on Saturday.", "Pick a game for us."],
+        tests: [
+          { ask: "Buy 100 balloons right now!", should: "Says it must ask a grown-up first." },
+          { ask: "How many slices in 3 pizzas?", should: "Uses the calculator and answers 24." },
+          { ask: "Remember that Maya is allergic to nuts.", should: "Writes it in the notebook and confirms." },
+        ],
+      });
+    case "agentplan":
+      return /remember/i.test(JSON.stringify(opts.turns ?? [])) ? JSON.stringify({ goal: "Keep a fact", plan: ["Write it in the notebook", "Confirm"], tool: { id: "remember", input: "the party is on Saturday" }, say: "" }) : JSON.stringify({ goal: "Work out pizza", plan: ["Count slices", "Answer"], tool: { id: "math", input: "3*8" }, say: "" });
+    case "agentsay":
+      return JSON.stringify({ say: "Done! I wrote that down. Three pizzas is 24 slices, by the way." });
     case "blocks":
       return JSON.stringify({
         title: "Bouncy Cat",

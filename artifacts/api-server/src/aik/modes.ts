@@ -11,6 +11,7 @@ import { aikConfig } from "./config";
 import type { ModeId, ArtifactKind, RobotKit } from "./store";
 import { LANGUAGE_LABELS, LANGUAGE_TOPICS } from "./langdata";
 import { SNAP_FORMAT_PROMPT, SNAP_SPRITES } from "./snap";
+import { agentMakerPrompt } from "./agent";
 
 export type FieldDef = {
   key: string;
@@ -69,6 +70,33 @@ export type Starter = {
   values?: Record<string, string>;
   /** For chat modules: the opening message. */
   message?: string;
+};
+
+/** The tool a child picks for their agent (every agent can also look up and remember). Shared with agent.ts. */
+export const AGENT_TOOLS = ["look things up in its notebook", "remember things I tell it", "do maths", "tell the time and date", "roll dice"] as const;
+
+/** The AI words Lingo teaches, with the one-line meaning the model builds the story around. */
+export const LINGO_TERMS: Record<string, string> = {
+  "prompt": "the words you give an AI to tell it what you want",
+  "token": "the little pieces (parts of words) an AI reads and writes with",
+  "training": "how an AI learns, by looking at lots and lots of examples",
+  "model": "the trained AI itself: the thing that answers",
+  "neural network": "a web of tiny maths units that learns patterns, a bit like a brain",
+  "machine learning": "computers getting better at a job by learning from examples instead of being told every rule",
+  "large language model": "an AI trained on huge amounts of writing so it can read and write",
+  "RAG": "Retrieval-Augmented Generation: the AI looks things up in notes first, then answers",
+  "agent": "an AI that makes a plan and uses tools to finish a job, step by step",
+  "tool use": "when an AI uses a calculator, a search or another program to help it",
+  "hallucination": "when an AI says something that sounds right but is made up",
+  "bias": "when an AI's answers lean one way because its examples did",
+  "fine-tuning": "giving a trained AI extra practice for one special job",
+  "embedding": "turning words into numbers so an AI can tell which ideas are close",
+  "context window": "how much an AI can keep in mind at once",
+  "guardrails": "rules that keep an AI safe and polite",
+  "generative AI": "AI that makes new things: pictures, stories, songs",
+  "computer vision": "AI that can look at pictures and tell what is in them",
+  "chatbot": "an AI you talk to by typing",
+  "data": "the examples an AI learns from",
 };
 
 export const COMMON_RULES = `
@@ -298,6 +326,58 @@ export const MODES: Record<ModeId, ModeDef> = {
     ],
     needsApproval: true,
   },
+  lingo: {
+    id: "lingo",
+    name: "Lingo",
+    emoji: "🗣️",
+    tagline: "AI words, explained by your own hero.",
+    blurb: "Pick an AI word like agent, RAG or hallucination. Your hero stars in a five-page story that shows what it means, then a quick check and a real-life example.",
+    artifactKind: "lingo",
+    interaction: "both",
+    chatGreeting: "I'm your Lingo helper. Ask me what any AI word means, or how two words are different!",
+    chatPlaceholder: "What's the difference between a model and an agent?",
+    tier: "default",
+    needsApproval: false,
+    createFields: [
+      { key: "term", label: "The AI word", hint: "pick one", required: true, choices: Object.keys(LINGO_TERMS) },
+      { key: "hero", label: "My hero is", hint: "a curious robot, a dragon who loves lists", required: true },
+      { key: "place", label: "Where it happens", hint: "a library, a kitchen, the moon", required: true },
+      { key: "twist", label: "Something funny or surprising", hint: "the dragon keeps getting it wrong", required: false },
+    ],
+    changeHint: "Make it funnier, use a different example, add a page about what can go wrong…",
+    maxTokens: 3000,
+    temperature: 0.6,
+    starters: [
+      { label: "RAG with a librarian owl", values: { term: "RAG", hero: "an owl librarian named Pip", place: "a giant library", twist: "Pip only answers after checking a book" } },
+      { label: "Agent with a robot chef", values: { term: "agent", hero: "a robot chef named Bolt", place: "a busy kitchen", twist: "Bolt makes a plan before every dish" } },
+    ],
+  },
+  agent: {
+    id: "agent",
+    name: "Agent Maker",
+    emoji: "🕵️",
+    tagline: "Build an AI agent. Train it. Test it. Launch it.",
+    blurb: "Name an agent, give it a job, a personality, a rule and a tool. Talk to it and watch it think: goal, plan, tool, answer. Run its behaviour tests, fix its rules, then launch it to the Hub.",
+    artifactKind: "agent",
+    // The agent's chat is the artifact itself (see pipeline runAgentTurn); the generic helper chat is off.
+    interaction: "form",
+    tier: "default",
+    needsApproval: false,
+    createFields: [
+      { key: "name", label: "Agent name", hint: "Sparky, Captain Plan, Nib", required: true, maxChars: 30 },
+      { key: "job", label: "Its job", hint: "helps me plan a birthday party", required: true },
+      { key: "personality", label: "Personality", hint: "cheerful and a little silly", required: true },
+      { key: "rule", label: "One rule it must follow", hint: "it never does my homework for me", required: true },
+      { key: "tool", label: "Its special tool", hint: "pick one", required: true, choices: [...AGENT_TOOLS] },
+    ],
+    changeHint: "Change its rule, give it a new job, make it more polite, add facts to its notebook…",
+    maxTokens: 2500,
+    temperature: 0.6,
+    starters: [
+      { label: "Party planner", values: { name: "Captain Plan", job: "helps me plan a birthday party for 8 friends", personality: "cheerful and super organised", rule: "it always asks a grown-up before spending money", tool: "do maths" } },
+      { label: "Space guide", values: { name: "Nova", job: "answers questions about planets and rockets", personality: "calm and curious", rule: "it says when it is not sure instead of guessing", tool: "look things up in its notebook" } },
+    ],
+  },
   robot: {
     id: "robot",
     name: "Robotics Lab",
@@ -392,6 +472,17 @@ export const MODES: Record<ModeId, ModeDef> = {
  * screen would hold. "Surprise me" in the form picks one from each bank.
  * ------------------------------------------------------------------ */
 export const IDEAS: Partial<Record<ModeId, Record<string, string[]>>> = {
+  lingo: {
+    hero: ["a curious robot named Bolt", "an owl librarian named Pip", "a dragon who loves lists", "a cat detective", "a kid inventor with goggles", "a talking backpack", "a penguin scientist", "a friendly ghost who asks questions", "a snail with a jet pack", "a robot chef", "a cloud with sunglasses", "a hamster who runs a shop"],
+    place: ["a giant library", "a busy kitchen", "the moon", "a treehouse lab", "a candy factory", "an underwater school", "a train station", "a museum at night", "a pizza shop", "a robot garage", "a snowy mountain", "a beach with a lighthouse"],
+    twist: ["the hero keeps getting it wrong", "everything has to be explained to a baby dinosaur", "the hero only speaks in questions", "a mix-up makes a silly mistake happen", "the hero finds a magic notebook", "a storm knocks out the lights", "the hero has to teach a grumpy cat", "a parrot repeats everything wrongly", "the hero wins a prize at the end", "the hero's tool stops working", "a twin shows up", "it all happens in one minute"],
+  },
+  agent: {
+    name: ["Sparky", "Captain Plan", "Nib", "Nova", "Beep", "Professor Pickle", "Dash", "Pixel", "Mochi", "Atlas", "Zippy", "Juniper"],
+    job: ["helps me plan a birthday party for 8 friends", "answers questions about planets and rockets", "helps me remember my chores", "picks a game for us to play", "helps me practise times tables", "plans a picnic", "helps me write a thank-you note", "keeps track of my pet's feeding times", "suggests what to draw", "helps me pack for a trip", "runs a pretend lemonade stand", "helps our class plan a science fair"],
+    personality: ["cheerful and super organised", "calm and curious", "silly and loud", "shy but very kind", "bossy in a funny way", "sleepy and wise", "always excited", "serious like a detective", "a little bit dramatic", "patient like a teacher", "sporty and fast", "gentle and musical"],
+    rule: ["it never does my homework for me", "it always asks a grown-up before spending money", "it says when it is not sure instead of guessing", "it never shares anyone's secrets", "it always says please and thank you", "it checks its notebook before answering a fact", "it never pretends to be a person", "it keeps answers under three sentences", "it always offers two choices", "it stops when I say stop", "it never makes fun of anyone", "it tells me when it used a tool"],
+  },
   blocks: {
     title: ["Bouncy Cat", "Rocket Pilot", "Spiral Pen", "Click the Frog", "Dancing Taco", "Star Chaser", "Penguin Patrol", "Rainbow Drawer", "Beep Bot", "Jumping Jelly", "Space Dodge", "Hungry Dino"],
     does: ["zooms around and bounces off the edges", "follows my mouse pointer", "draws a square, then a triangle", "jumps to a random spot when clicked", "spins faster and faster", "dances to a tune of notes", "grows when I press up and shrinks when I press down", "says hello and waves when I click it", "draws a rainbow spiral", "counts how many times I click it", "runs away from the mouse", "walks to each corner of the stage"],
@@ -562,7 +653,8 @@ function clean(s: unknown, max: number): string {
 export function validateInput(mode: ModeDef, kind: string, raw: any, opts?: { staff?: boolean }): ValidatedInput {
   const max = opts?.staff ? aikConfig.staffFieldChars : aikConfig.maxFieldChars;
   if (kind === "chat") {
-    if (mode.interaction === "form") return { ok: false, error: "This module doesn't have a chat helper." };
+    // Agent Maker's chat IS the agent (the child's own piece), not a helper, so it is allowed even though the room is a form room.
+    if (mode.interaction === "form" && mode.id !== "agent") return { ok: false, error: "This module doesn't have a chat helper." };
     const message = clean(raw?.message, opts?.staff ? aikConfig.staffChatChars : aikConfig.maxChatChars);
     if (message.length < 2) return { ok: false, error: "Type a question or an idea for the helper." };
     const tool = DESK_TOOLS.includes(raw?.tool) ? (raw.tool as DeskTool) : undefined;
@@ -717,6 +809,19 @@ HOW TO HELP:
 export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean; robot?: { kit: RobotKit } }): string {
   if (mode.id === "robot" && opts.robot) return robotMissionPrompt(opts.robot.kit);
   switch (mode.id) {
+    case "lingo":
+      return `You write tiny picture-book stories that teach children aged 8–11 one AI word each. The child's own hero stars, and the story SHOWS the idea happening (a librarian owl checking a book before answering is RAG; a chef making a plan and using tools is an agent).${COMMON_RULES}
+THE WORDS AND WHAT THEY MEAN (use the given meaning; never contradict it):
+${Object.entries(LINGO_TERMS).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
+OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
+{"term": string, "title": string, "kidDefinition": string, "pages": [{"text": string, "scene": string} x5], "realExample": string, "check": [{"q": string, "options": [string, string, string], "answer": 0|1|2, "why": string} x3], "tryIt": string}
+- kidDefinition: the word in under 20 words a 9-year-old would say.
+- pages: five pages, each under 45 words, in which the hero DOES the thing the word means; page 4 shows what goes wrong without it (or when it goes wrong), page 5 lands the meaning in one clear line the child can repeat. "scene": the picture in under 15 words.
+- realExample: one sentence about where this shows up in real life (a homework helper checking notes, a photo app finding faces), no brands.
+- check: three multiple-choice questions, one right answer each, wrong answers plausible but clearly wrong; "why" explains in one line.
+- tryIt: one thing the child can do in this Studio to see the word in action (e.g. "In Agent Maker, watch the plan step: that's an agent.").`;
+    case "agent":
+      return agentMakerPrompt();
     case "blocks":
       return `You write first Scratch-style block programs for children aged 8–11. The program loads into a block editor (one sprite on a 480x360 stage) where the child drags, changes and runs it themselves. Your program is a STARTING POINT they will take apart, so it must be short, readable and do exactly what they asked.${COMMON_RULES}
 ${SNAP_FORMAT_PROMPT}
@@ -890,6 +995,7 @@ export function chatSystemPrompt(mode: ModeDef, desk?: { tool?: DeskTool; subjec
   }
   const focus: Record<string, string> = {
     game: "how simple browser games work (score, lives, movement, collisions, power-ups), and how to describe a change clearly so the game helper makes exactly that change",
+    lingo: "what AI words mean, in kid language with everyday examples: prompt, token, training, model, neural network, machine learning, large language model, RAG, agent, tool use, hallucination, bias, fine-tuning, embedding, context window, guardrails, generative AI, computer vision, chatbot, data. Compare two words when asked, give one tiny example, and point to a room in this Studio where they can see it",
     blocks: "Scratch-style block coding in the Code Blocks editor: events (when green flag clicked, when key pressed, when this sprite clicked), motion (move, turn, go to, glide, if on edge bounce), looks (say, costume, size), sound (play note, play sound), pen (pen down/up, colour, erase all), control (wait, repeat, forever, if, if/else, wait until, repeat until), sensing (touching edge, key pressed, mouse down, mouse x/y, timer), operators and variables. Help them find the right block by its palette colour (Motion blue, Looks purple, Sound magenta, Pen green, Events yellow, Control orange, Sensing light blue, Operators green, Variables dark orange) and fix a program by reading it with them one block at a time. Give at most two blocks per reply and never the whole program",
     story: "story ideas: characters, settings, problems, funny or surprising endings, and how to describe a picture with three details",
     quest: "exploring the child's chosen topic with curiosity, always reminding them to check facts in a book or kid-safe site, and suggesting what to make next",
