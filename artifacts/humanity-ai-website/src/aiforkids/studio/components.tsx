@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { cx } from "../components/ui";
 import { WovenText, LanguageExtras } from "./LanguagePassport";
@@ -7,7 +7,8 @@ import { ChoiceField, MicButton, pickOne } from "./ChoiceField";
 import { Avatar } from "./Avatar";
 import { getArtifact, mediaSrc, downloadUrl, bookPdfUrl, type Artifact, type ArtifactMeta, type Book, type Movie, type FieldDef, type ModeDef, type StudioRequest, type FileLink, type Hero, type RobotPlan, type RobotKit, ROBOT_KIT_LABEL, exportUrl, wordsUrl } from "./api";
 import { SiteView, AdventureView } from "./AdvancedViews";
-import { RobotMissionView } from "./RobotMission";
+import { RobotMissionView, RobotViewContext } from "./RobotMission";
+import { BlocksStudio } from "./blocks/BlocksStudio";
 import { withGameControls } from "./gameControls";
 
 /* ------------------------------------------------------------------ *
@@ -157,6 +158,12 @@ export function ArtifactView(props: { artifact: Artifact; compact?: boolean; /**
   );
 }
 
+/** Who is looking decides between the editor and the stage: the same context the Robotics Lab uses for "whose robot is this". */
+function BlocksArtifact({ artifact, compact }: { artifact: Artifact; compact?: boolean }) {
+  const ctx = useContext(RobotViewContext);
+  return <BlocksStudio artifactId={artifact.id} content={artifact.content} title={artifact.title} interactive={ctx.interactive === true && ctx.audience === "kid"} compact={compact} />;
+}
+
 /** The LEGO SPIKE version of a robot plan (Robotics Lab). */
 type SpikePlan = { kit?: string; parts?: string[]; blocks?: string[]; note?: string };
 
@@ -183,9 +190,10 @@ export function SpikeLaunchCard({ kit }: { kit?: RobotKit }) {
   return (
     <div className="rounded-3xl bg-amber-50 p-4 ring-2 ring-amber-200" data-testid="spike-launch-card">
       <p className="text-sm font-black uppercase tracking-wide text-amber-700">🧱 Your class builds with LEGO {kit ? ROBOT_KIT_LABEL[kit] : "SPIKE"}</p>
-      <p className="mt-1 text-sm text-slate-700">Describe your robot and you get a build mission: build it step by step, then code it yourself in the SPIKE app with hints when you need them, then test it. Open the SPIKE app, start a Word Blocks project, and connect your hub.</p>
-      <div className="mt-3">
-        <SpikeAppLink />
+      <p className="mt-1 text-sm text-slate-700">Describe your robot and you get a build mission: build it step by step, then code it yourself right here in the Code Lab with hints when you need them. Try your program in the simulator, then send it to your hub over Bluetooth and test it for real.</p>
+      <p className="mt-2 text-xs text-slate-500">Bluetooth needs Chrome or Edge and a hub on SPIKE firmware 3. The SPIKE app still works too:</p>
+      <div className="mt-2">
+        <SpikeAppLink label="Open the LEGO SPIKE app instead" />
       </div>
     </div>
   );
@@ -249,6 +257,9 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
         )}
       </div>
     );
+
+  // Code Blocks: the child's own program opens in the editor; anyone else's runs on a stage.
+  if (artifact.kind === "blocks") return <BlocksArtifact artifact={artifact} compact={compact} />;
 
   // Advanced Special Training results live in their own file.
   if (artifact.kind === "site") return <SiteView artifact={artifact} compact={compact} />;
@@ -585,7 +596,7 @@ export function ArtifactLoader({ id, compact }: { id: number; compact?: boolean 
 }
 
 export function kindEmoji(kind: ArtifactMeta["kind"]): string {
-  return { game: "🎮", story: "📚", image: "🎨", quest: "🧭", video: "🎬", robot: "🤖", chat: "💬", audio: "🎵", hero: "🦸", site: "🌐", adventure: "🗺️" }[kind] ?? "✨";
+  return { game: "🎮", blocks: "🧩", story: "📚", image: "🎨", quest: "🧭", video: "🎬", robot: "🤖", chat: "💬", audio: "🎵", hero: "🦸", site: "🌐", adventure: "🗺️" }[kind] ?? "✨";
 }
 
 /* ------------------------------------------------------------------ *

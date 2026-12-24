@@ -19,8 +19,8 @@ import { db } from "../db";
  * Types
  * ------------------------------------------------------------------ */
 
-export type ModeId = "game" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "advanced";
-export const ALL_MODES: ModeId[] = ["game", "story", "prompt", "music", "quest", "video", "robot", "homework", "language"];
+export type ModeId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "advanced";
+export const ALL_MODES: ModeId[] = ["game", "blocks", "story", "prompt", "music", "quest", "video", "robot", "homework", "language"];
 /** Advanced Special Training is opt-in per class (advanced_enabled), so it is never in ALL_MODES. */
 export const ADVANCED_MODE: ModeId = "advanced";
 
@@ -157,11 +157,11 @@ export type RequestRow = {
   completed_at: string | null;
 };
 
-export type ArtifactKind = "game" | "story" | "image" | "quest" | "video" | "robot" | "chat" | "audio" | "hero" | "site" | "adventure";
+export type ArtifactKind = "game" | "blocks" | "story" | "image" | "quest" | "video" | "robot" | "chat" | "audio" | "hero" | "site" | "adventure";
 
-/** Where a shared piece shows in the Hub: a game is always a game, everything else is Gallery. */
+/** Where a shared piece shows in the Hub: a game or a block program is played, everything else is Gallery. */
 export function hubShelf(kind: ArtifactKind | string): "arcade" | "gallery" {
-  return kind === "game" ? "arcade" : "gallery";
+  return kind === "game" || kind === "blocks" ? "arcade" : "gallery";
 }
 
 export type ArtifactRow = {

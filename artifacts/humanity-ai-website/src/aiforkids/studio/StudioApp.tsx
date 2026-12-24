@@ -35,6 +35,7 @@ import {
   type VoiceChoice,
   type VoiceOption, childExportZipUrl } from "./api";
 import { ArtifactLoader, BigButton, Card, ChangeBox, ChatPanel, ModeForm, Notice, RequestStatus, SpikeLaunchCard, Spinner, kindEmoji, type ChatMsg } from "./components";
+import { readProgram } from "./blocks/programContext";
 import { KidsRemixTab, type KidStart } from "./KidsRemix";
 import { Avatar } from "./Avatar";
 import { AvatarPlayground } from "./AvatarPlayground";
@@ -421,9 +422,12 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
     const desk = mode.id === "homework" ? { tool: deskTool, ...(deskSubject ? { subject: deskSubject } : {}) } : {};
     // Robotics Lab "I'm stuck": the helper is told which robot and which mission step this is about.
     const coaching: Record<string, string> = coachFor ? { coachRobot: String(coachFor.robotId), coachStep: coachFor.stepId } : {};
+    // Code Blocks and the Code Lab: the blocks on the child's screen go with the question.
+    const program = mode.id === "blocks" || mode.id === "robot" ? readProgram() : undefined;
+    const programCtx: Record<string, string> = program ? { program } : {};
     setChat((c) => ({ ...c, messages: [...c.messages, { role: "user", text }], busy: true }));
     try {
-      const { request } = await childSubmit({ mode: mode.id, kind: "chat", projectArtifactId: chat.convoId ?? undefined, input: { message: text, ...desk, ...coaching } });
+      const { request } = await childSubmit({ mode: mode.id, kind: "chat", projectArtifactId: chat.convoId ?? undefined, input: { message: text, ...desk, ...coaching, ...programCtx } });
       const settled = await waitForRequest(request.id, childRequest, undefined, 120_000);
       const reply = settled.status === "done" ? settled.message ?? "…" : settled.message ?? "Let's try that a different way.";
       setChat((c) => ({ convoId: settled.resultArtifactId ?? c.convoId, messages: [...c.messages, { role: settled.status === "done" ? "assistant" : "system", text: reply }], busy: false }));

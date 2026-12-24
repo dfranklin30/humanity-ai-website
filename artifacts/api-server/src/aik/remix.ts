@@ -26,6 +26,7 @@ import { drawScreened } from "./book";
 import { extractJson, getMode, type ModeDef } from "./modes";
 import { putMedia, getMedia, type MediaRef } from "./media";
 import { screenInput, screenOutputText, stripLinks, type Flag } from "./safety";
+import { cleanSnapProgram, snapProgramLines } from "./snap";
 import * as store from "./store";
 import type { ArtifactRow, ModeId } from "./store";
 import { logger } from "../lib/logger";
@@ -274,6 +275,13 @@ export function representation(a: Pick<ArtifactRow, "kind" | "title" | "content"
     add("Topic", q?.title ?? a.title);
     (q?.items ?? []).forEach((it: any, i: number) => add(`${i + 1}`, [it?.text, it?.answer].filter(Boolean).join(" — ")));
     add("Next idea", q?.nextIdea);
+  } else if (a.kind === "blocks") {
+    const p = safeJson(a.content);
+    add("Program", p?.title ?? a.title);
+    add("Sprite", p?.sprite);
+    add("What it does", p?.about);
+    const cleaned = cleanSnapProgram(p, a.title);
+    if (cleaned) add("Blocks", snapProgramLines(cleaned).slice(0, 40).join(" / "));
   } else if (a.kind === "robot") {
     const r = safeJson(a.content);
     add("Robot", r?.name ?? a.title);
@@ -345,7 +353,7 @@ export function filesOf(a: Pick<ArtifactRow, "id" | "kind" | "title" | "content"
     push("Portrait", mediaUrl(id, h?.portrait), "image");
     push(`Voice sample${h?.voice?.name ? ` (${h.voice.name})` : ""}`, mediaUrl(id, h?.sample), "audio");
   }
-  if (a.kind === "quest" || a.kind === "robot" || a.kind === "adventure") push("Data (JSON)", `${API}/artifacts/${id}/download`, "json");
+  if (a.kind === "quest" || a.kind === "robot" || a.kind === "adventure" || a.kind === "blocks") push("Data (JSON)", `${API}/artifacts/${id}/download`, "json");
   push("The words (text)", `${API}/artifacts/${id}/words.txt`, "text");
   return out;
 }
@@ -355,7 +363,7 @@ export function filesOf(a: Pick<ArtifactRow, "id" | "kind" | "title" | "content"
  * ------------------------------------------------------------------ */
 
 /** Tools a piece can be remixed into. Study Desk is a conversation, not a product. */
-export const REMIX_TOOLS: ModeId[] = ["story", "language", "video", "game", "music", "prompt", "quest", "robot"];
+export const REMIX_TOOLS: ModeId[] = ["story", "language", "video", "game", "blocks", "music", "prompt", "quest", "robot"];
 
 function fitChoice(v: string, choices: string[]): string {
   const low = v.toLowerCase();

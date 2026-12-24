@@ -610,6 +610,7 @@ function Welcome({ state }: { state: HubState }) {
 const TOOL_ICON: Record<ModeId, string> = {
   music: "🎵",
   game: "🎮",
+  blocks: "🧩",
   story: "📚",
   prompt: "🎨",
   quest: "🧭",
@@ -626,6 +627,7 @@ const TOOL_ICON: Record<ModeId, string> = {
  */
 const STAFF_BLURB: Record<ModeId, string> = {
   game: "A complete single-file browser game from a short brief. Playable here in a locked sandbox, then changed one instruction at a time. Good for demo games and Week 1 backups.",
+  blocks: "A Scratch-style starter program (one sprite, real blocks) from a short brief, opened in the Code Blocks editor with a simulator stage. Good for a first coding session and for seeing what a child will be handed before they take it apart.",
   story: "A six-panel comic script or short illustrated story, with a cover description you can hand to an image model. Good for samples, family handouts and Week 2 exemplars.",
   prompt: "Prompt engineering as a form: who or what, where, mood. Shows the assembled prompt, and renders it when an image model is switched on. Good for posters and the Prompt Detective set.",
   quest: "A fact list, quiz or outline on a topic, with every claim flagged for checking. Good for Explorer supports and anything you will verify before it reaches a child.",

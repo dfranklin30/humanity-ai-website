@@ -5,7 +5,7 @@
 
 /** `choices`: pick one (enforced). `ideas`: tappable suggestions for a free-text box; typing anything is still fine. */
 export type FieldDef = { key: string; label: string; hint: string; required?: boolean; choices?: string[]; ideas?: string[]; maxChars?: number };
-export type ModeId = "game" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "advanced";
+export type ModeId = "game" | "blocks" | "story" | "prompt" | "music" | "quest" | "video" | "robot" | "homework" | "language" | "advanced";
 export type ModeDef = {
   id: ModeId;
   name: string;
@@ -80,7 +80,7 @@ export type ArtifactMeta = {
   id: number;
   classId: number;
   childId: number | null;
-  kind: "game" | "story" | "image" | "quest" | "video" | "robot" | "chat" | "audio" | "hero" | "site" | "adventure";
+  kind: "game" | "blocks" | "story" | "image" | "quest" | "video" | "robot" | "chat" | "audio" | "hero" | "site" | "adventure";
   title: string;
   mime: string;
   summary: string | null;
@@ -98,7 +98,7 @@ export type Artifact = ArtifactMeta & { content: string };
 
 /** Where a shared piece shows in the Hub: a game is always a game, everything else is Gallery. */
 export function hubShelf(kind: ArtifactMeta["kind"] | string): "arcade" | "gallery" {
-  return kind === "game" ? "arcade" : "gallery";
+  return kind === "game" || kind === "blocks" ? "arcade" : "gallery";
 }
 
 /**

@@ -3,7 +3,8 @@
  *
  * The robot is not handed over finished. Its plan is a mission: build steps,
  * code steps and tests, and the child does every one of them with their LEGO
- * SPIKE set and the SPIKE app next to this window. The Studio
+ * SPIKE set and the Code Lab under the mission (the SPIKE app still works
+ * for classes that prefer it). The Studio
  * shows one step at a time. A code step has a ladder of help — three hints of
  * growing detail, then "show me" for that step's blocks — and "I'm stuck"
  * hands the step to the helper. Facilitators and staff see the answer key.
@@ -17,6 +18,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { cx } from "../components/ui";
 import { ApiError, childRobotCheck, childRobotProgress, childRobotStep, fRobotProgress, ROBOT_KIT_LABEL, type BuildCheck, type Mission, type RobotPlan, type RobotProgress, type StepAction } from "./api";
 import { BigButton, Notice, SPIKE_APP_URL, spikeBlockColor } from "./components";
+import { SpikeCodeLab } from "./spike/SpikeCodeLab";
 
 export type RobotViewContextValue = {
   audience: "kid" | "staff";
@@ -141,10 +143,10 @@ function OpenAppButton() {
             setNote("SPIKE opened on the left. Put this window on the right so you can see both.");
           }
         }}
-        className="inline-flex w-fit items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2 text-base font-extrabold text-amber-950 shadow-sm ring-2 ring-amber-500/40 hover:bg-amber-300"
+        className="inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-50"
         data-testid="spike-app-link"
       >
-        🧱 Open SPIKE beside me <span aria-hidden>↗</span>
+        🧱 or open the SPIKE app <span aria-hidden>↗</span>
       </a>
       {note && <span className="text-xs font-semibold text-slate-600">{note}</span>}
     </div>
@@ -162,6 +164,8 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  // The Code Lab opens by itself once the child reaches the code steps; they can open it any time.
+  const [labOpen, setLabOpen] = useState<boolean | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -201,6 +205,7 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
   if (!progress || at === null) return <p className="text-sm font-semibold text-slate-600">Getting your mission ready…</p>;
   const doneCount = steps.filter((s) => progress.steps[s.id]?.done).length;
   const finished = at >= steps.length;
+  const showLab = labOpen ?? (finished || steps[at]?.phase !== "build");
   const go = (i: number) => {
     const next = Math.max(0, Math.min(steps.length, i));
     setAt(next);
@@ -212,6 +217,15 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
     <div className="space-y-3" data-testid="robot-mission">
       <Header plan={plan} />
       <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setLabOpen(!showLab)}
+          className={cx("inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-base font-extrabold shadow-sm ring-2", showLab ? "bg-white text-amber-900 ring-amber-300" : "bg-amber-400 text-amber-950 ring-amber-500/40 hover:bg-amber-300")}
+          data-testid="code-lab-toggle"
+          aria-expanded={showLab}
+        >
+          💻 {showLab ? "Hide the Code Lab" : "Code it here"}
+        </button>
         <OpenAppButton />
         <span className="text-sm font-extrabold text-slate-700" data-testid="mission-count">
           {doneCount} of {steps.length} steps done
@@ -241,6 +255,12 @@ function MissionPlayer({ artifactId, plan, onStuck }: { artifactId: number; plan
       <PartsList plan={plan} />
       {plan.safetyNote && <Notice tone="warn">🦺 {plan.safetyNote}</Notice>}
       {error && <Notice>{error}</Notice>}
+
+      {showLab && (
+        <div className="rounded-3xl bg-amber-50/60 p-3 ring-2 ring-amber-200" data-testid="mission-code-lab">
+          <SpikeCodeLab artifactId={artifactId} title={plan.name ?? "My robot"} kit={plan.kit ?? "spike_prime"} defaultTab={finished || steps[at]?.phase === "test" ? "hub" : "sim"} />
+        </div>
+      )}
 
       <div ref={cardRef}>
         {finished ? (
@@ -284,7 +304,7 @@ function StepCard({
 }) {
   const ph = PHASE[step.phase];
   const hints = progress?.hints ?? 0;
-  const editor = "the SPIKE app";
+  const editor = "the Code Lab";
   const label = step.phase === "code" ? step.goal : step.do;
 
   async function done() {
@@ -315,7 +335,7 @@ function StepCard({
       {step.phase === "code" && (
         <>
           <p className="mt-2 text-xl font-extrabold leading-snug text-slate-900">{step.goal}</p>
-          <p className="mt-1 text-sm text-slate-600">Find the block{step.blocks.length > 1 ? "s" : ""} in {editor} and drag {step.blocks.length > 1 ? "them" : "it"} into your program yourself.</p>
+          <p className="mt-1 text-sm text-slate-600">Find the block{step.blocks.length > 1 ? "s" : ""} in {editor} above and drag {step.blocks.length > 1 ? "them" : "it"} into your program yourself. Try it in the simulator before you send it to the hub.</p>
           <div className="mt-3 space-y-2">
             {step.hints.slice(0, hints).map((h, i) => (
               <p key={i} className="rounded-2xl bg-white px-3 py-2 text-base text-slate-800 ring-1 ring-violet-200" data-testid={`hint-${i + 1}`}>
@@ -459,7 +479,7 @@ function MissionComplete({ plan, onBack }: { plan: RobotPlan; onBack: () => void
   return (
     <div className="rounded-3xl bg-emerald-50 p-5 ring-2 ring-emerald-200" data-testid="mission-complete">
       <p className="text-2xl font-black text-emerald-900">🎉 Mission complete!</p>
-      <p className="mt-1 text-base text-slate-700">You built it and coded it yourself. Here is your whole program, so you can check it against yours or show a friend.</p>
+      <p className="mt-1 text-base text-slate-700">You built it and coded it yourself. Here is your whole program, so you can check it against the blocks in your Code Lab or show a friend. Send it to the hub from the 📡 Hub tab and watch it go!</p>
       <div className="mt-3 rounded-2xl bg-white p-3 ring-1 ring-emerald-200">
         <BlockChips lines={program} />
       </div>

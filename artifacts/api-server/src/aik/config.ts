@@ -30,8 +30,8 @@
  *
  * ── Anthropic (Claude) ──────────────────────────────────────────────────
  *   AIK_ANTHROPIC_API_KEY             key from the Humanity+AI nonprofit org (Key Vault secretref)
- *   AIK_ANTHROPIC_MODEL               default claude-sonnet-4-5
- *   AIK_ANTHROPIC_FAST_MODEL          default claude-haiku-4-5 (chat turns, homework help)
+ *   AIK_ANTHROPIC_MODEL               default claude-sonnet-5-6
+ *   AIK_ANTHROPIC_FAST_MODEL          default claude-haiku-5-5 (chat turns, homework help)
  *
  * ── Open-source text models through any OpenAI-compatible endpoint ──────
  *   (Azure AI Foundry "Models as a Service", Groq, Together, Fireworks, OpenRouter, or a
@@ -153,8 +153,8 @@ export const aikConfig = {
 
   anthropic: {
     apiKey: anthropicKey,
-    model: env.AIK_ANTHROPIC_MODEL || "claude-sonnet-4-5",
-    fastModel: env.AIK_ANTHROPIC_FAST_MODEL || "claude-haiku-4-5",
+    model: env.AIK_ANTHROPIC_MODEL || "claude-sonnet-5-6",
+    fastModel: env.AIK_ANTHROPIC_FAST_MODEL || "claude-haiku-5-5",
     apiVersion: "2023-06-01",
   },
 

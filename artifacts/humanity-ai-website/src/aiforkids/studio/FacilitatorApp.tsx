@@ -360,6 +360,7 @@ function ClassFacilitators({ classId, me, list, onChange, onLeft }: {
 
 const MODE_LABELS: Record<ModeId, string> = {
   game: "🎮 Game Maker",
+  blocks: "🧩 Code Blocks",
   story: "📚 Story Maker",
   prompt: "🎨 Prompt Craft",
   music: "🎵 Music Maker",

@@ -17,6 +17,7 @@
  */
 import { crc32 } from "node:zlib";
 import type { ArtifactRow } from "./store";
+import { cleanSnapProgram, snapProgramLines } from "./snap";
 import { getMedia } from "./media";
 import { renderBookPdf } from "./bookpdf";
 import { representation } from "./remix";
@@ -96,7 +97,7 @@ function robotMissionSheet(a: ArtifactRow, audience: ExportAudience): Buffer | n
   const m = r?.mission;
   if (!r || !m || !Array.isArray(m.code)) return null;
   const staff = audience === "staff";
-  const editor = `the LEGO SPIKE app (<a href="https://spike.legoeducation.com/">spike.legoeducation.com</a>), in a Word Blocks project`;
+  const editor = `the Studio's Code Lab (or the LEGO SPIKE app, <a href="https://spike.legoeducation.com/">spike.legoeducation.com</a>, in a Word Blocks project)`;
   const pre = (lines: string[]) => `<pre>${esc(lines.join("\n"))}</pre>`;
   const body =
     `<p>${esc(r.job ?? "")}</p>` +
@@ -154,6 +155,16 @@ export async function exportArtifact(a: ArtifactRow, audience: ExportAudience = 
           (q.nextIdea ? `<p class="note">Next idea: ${esc(q.nextIdea)}</p>` : "") +
           (isQuiz ? `<div class="break"></div><h1>${esc(q.title ?? a.title)} — answer key</h1>${list(true)}` : "");
         return { name: `${base} - sheet.html`, mime: "text/html; charset=utf-8", bytes: sheet(q.title ?? a.title, body, "Quest Helper · student sheet") };
+      }
+
+      case "blocks": {
+        const p = cleanSnapProgram(parse<unknown>(a.content), a.title);
+        if (!p) return textFile(a, base);
+        const body =
+          `<p>${esc(p.about)}</p><p class="note">Sprite ${esc(p.sprite)} · backdrop ${esc(p.backdrop)}</p>` +
+          `<h2>The blocks</h2><pre>${esc(snapProgramLines(p).join("\n"))}</pre>` +
+          (p.challenge ? `<p class="note">Try next: ${esc(p.challenge)}</p>` : "");
+        return { name: `${base} - blocks.html`, mime: "text/html; charset=utf-8", bytes: sheet(p.title, body, "Code Blocks · program") };
       }
 
       case "robot": {
