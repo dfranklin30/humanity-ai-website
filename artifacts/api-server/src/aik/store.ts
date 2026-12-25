@@ -939,7 +939,7 @@ export async function countChatTurnsThisSession(childId: number, classId: number
   await ensureTables();
   const r = one<{ n: string }>(
     await db.execute(sql`
-      SELECT count(*)::text AS n
+      SELECT (count(*) FILTER (WHERE r.mode <> 'homework') + ceil(count(*) FILTER (WHERE r.mode = 'homework') / 2.0))::text AS n
         FROM aik_requests r
         JOIN aik_classes c ON c.id = r.class_id
        WHERE r.child_id = ${childId} AND r.class_id = ${classId}
@@ -947,6 +947,8 @@ export async function countChatTurnsThisSession(childId: number, classId: number
          AND r.kind = 'chat'
          AND r.status <> 'blocked'`),
   );
+  // A Study Desk lesson is a conversation, not a question: its turns count half,
+  // so a child working through a problem step by step is not cut off mid-way.
   return Number(r?.n ?? 0);
 }
 
