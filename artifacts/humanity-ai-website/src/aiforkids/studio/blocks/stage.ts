@@ -152,6 +152,7 @@ export type ThreadApi = {
   cmp(op: string, a: unknown, b: unknown): boolean;
   math(op: string, a: unknown, b: unknown): number;
   random(lo: number, hi: number): number;
+  join(a: unknown, b: unknown): string;
   v(name: string): number | string;
   setV(name: string, value: unknown): void;
   changeV(name: string, by: unknown): void;
@@ -364,6 +365,20 @@ export class Stage {
     const k = Stage.KEY[e.key];
     if (k) this.keys.delete(k);
   };
+
+  /** A key from the on-screen pad (tablets have no arrow keys): fires the key's scripts and holds it for "key pressed?" until released. */
+  pressKey(k: string): void {
+    if (this.keys.has(k)) return;
+    this.keys.add(k);
+    this.fire(`key:${k}`);
+  }
+  releaseKey(k: string): void {
+    this.keys.delete(k);
+  }
+  /** The on-screen "click the sprite" button: the same as clicking it on the stage. */
+  clickSprite(): void {
+    if (this.sprite.visible) this.fire("click");
+  }
 
   private half(): number {
     return (this.sprite.size / 100) * 24;
@@ -758,6 +773,9 @@ export class Stage {
         const max = Math.max(a, b);
         if (Number.isInteger(a) && Number.isInteger(b)) return min + Math.floor(Math.random() * (max - min + 1));
         return min + Math.random() * (max - min);
+      },
+      join(a, b) {
+        return `${String(a ?? "")}${String(b ?? "")}`.slice(0, 200);
       },
       v(name) {
         return stage.vars.get(String(name)) ?? 0;

@@ -20,7 +20,8 @@ export type SnapValue =
   | { v: "reader"; what: (typeof SNAP_READERS)[number] }
   | { v: "random"; lo: SnapValue; hi: SnapValue }
   | { v: "var"; name: string }
-  | { v: "math"; op: "+" | "-" | "*" | "/" | "mod"; a: SnapValue; b: SnapValue };
+  | { v: "math"; op: "+" | "-" | "*" | "/" | "mod"; a: SnapValue; b: SnapValue }
+  | { v: "join"; a: SnapValue; b: SnapValue };
 
 export type SnapCond =
   | { c: "touching_edge" }
@@ -114,9 +115,40 @@ function valueText(v: SnapValue | unknown): string {
       return o.name;
     case "math":
       return `(${valueText(o.a)} ${o.op} ${valueText(o.b)})`;
+    case "join":
+      return `join ${valueText(o.a)} ${valueText(o.b)}`;
     default:
       return "0";
   }
+}
+
+/** The events a program listens for, from its scripts: what the stage's touch pad needs to offer. */
+export function listensFor(scripts: SnapScript[]): { keys: string[]; click: boolean } {
+  const keys = new Set<string>();
+  let click = false;
+  const walkCond = (c: unknown) => {
+    if (!c || typeof c !== "object") return;
+    const o = c as SnapCond;
+    if (o.c === "key") keys.add(o.key);
+    if (o.c === "and" || o.c === "or") {
+      walkCond(o.a);
+      walkCond(o.b);
+    }
+    if (o.c === "not") walkCond(o.a);
+  };
+  const walk = (stack: SnapBlock[]) => {
+    for (const b of stack) {
+      if (b.cond) walkCond(b.cond);
+      if (Array.isArray(b.do)) walk(b.do as SnapBlock[]);
+      if (Array.isArray(b.else)) walk(b.else as SnapBlock[]);
+    }
+  };
+  for (const s of scripts) {
+    if (s.when === "click") click = true;
+    if (s.when.startsWith("key:")) keys.add(s.when.slice(4));
+    walk(s.do);
+  }
+  return { keys: (SNAP_KEYS as readonly string[]).filter((k) => keys.has(k)), click };
 }
 
 function condText(c: SnapCond | unknown): string {
@@ -175,9 +207,9 @@ export function snapProgramLines(p: SnapProgram): string[] {
           case "set_y":
             return `set y to ${v(b.n)}`;
           case "say":
-            return Number(b.secs) > 0 ? `say ${b.text} for ${v(b.secs)} seconds` : `say ${b.text}`;
+            return Number(b.secs) > 0 ? `say ${v(b.text)} for ${v(b.secs)} seconds` : `say ${v(b.text)}`;
           case "think":
-            return Number(b.secs) > 0 ? `think ${b.text} for ${v(b.secs)} seconds` : `think ${b.text}`;
+            return Number(b.secs) > 0 ? `think ${v(b.text)} for ${v(b.secs)} seconds` : `think ${v(b.text)}`;
           case "costume":
             return `switch costume to ${b.emoji}`;
           case "size_change":
