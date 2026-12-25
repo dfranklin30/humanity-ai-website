@@ -362,8 +362,8 @@ export const fLoungeRemove = (id: number | string) => call<{ ok: true }>("DELETE
 export const childLounge = () => call<{ picked: LoungeItem[]; made: ArtifactMeta[] }>("GET", "/child/lounge");
 
 export const DESK_TOOLS = [
-  { id: "hint", label: "Hint me", blurb: "Stuck? Get one question that moves you forward.", placeholder: "I'm stuck on 3/4 + 1/8…" },
-  { id: "lesson", label: "Teach me the idea", blurb: "Learn how it works, with a worked example.", placeholder: "How does long division work?" },
+  { id: "hint", label: "Help me with this", blurb: "Type your problem. The tutor explains the idea, shows an example, and does the steps with you.", placeholder: "I'm stuck on 3/4 + 1/8…" },
+  { id: "lesson", label: "Teach me the idea", blurb: "Learn how it works, with two worked examples.", placeholder: "How does long division work?" },
   { id: "practice", label: "Give me practice", blurb: "Four new problems to try, then get them checked.", placeholder: "Practice on multiplying fractions" },
   { id: "check", label: "Check my answers", blurb: "Send your answers; find out which to look at again.", placeholder: "1) 12  2) 3/4  3) 56  4) 9" },
   { id: "read", label: "Read with me", blurb: "A short passage and three questions.", placeholder: "A passage about volcanoes" },

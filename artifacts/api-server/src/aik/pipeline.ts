@@ -1258,7 +1258,7 @@ const ANSWER_LEAK = [
 function leaksAnswer(reply: string): boolean {
   return ANSWER_LEAK.some((re) => re.test(reply));
 }
-const HOMEWORK_FALLBACK = "I can't hand over the answer, but we can get there together. Which part is the tricky bit: the first step, or putting it all together?";
+const HOMEWORK_FALLBACK = "I can't hand over the answer, but we can do it together. Tell me the first step you'd try and I'll show you a matching example with different numbers.";
 
 /* ------------------------------------------------------------------ *
  * Transient photo stash
@@ -1327,19 +1327,35 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
     // worked example or a practice set is supposed to contain answers.
     const guardAnswers = mode.id === "homework" && (!desk?.tool || desk.tool === "hint" || desk.tool === "check");
     if (guardAnswers && leaksAnswer(reply)) {
-      // One more try with the rule in the model's face; then a safe scripted hint.
-      logger.info({ requestId: req.id }, "[aik] homework reply leaked the answer; rewriting");
-      const retry = await completeText({
-        system: system + "\n\nYOUR PREVIOUS DRAFT GAVE AWAY THE ANSWER. Rewrite it: no final number, no solved equation, no bold result. One warm line, then ONE question that moves the child a single step. Under 50 words.",
-        turns,
-        photoDataUri,
-        maxTokens: mode.maxTokens,
-        temperature: 0.3,
-        tier: mode.tier === "oss" ? "oss" : "fast",
+      // The regex is only a tripwire: a worked example with different numbers
+      // ("2/4 + 1/4 = 3/4") trips it too, and that is teaching, not leaking.
+      // A quick second look decides whether the reply states the final answer
+      // to the CHILD'S OWN problem; only then is it rewritten, and the rewrite
+      // keeps the explanation and the example.
+      const childWords = turns.filter((t) => t.role === "user").map((t) => t.content).join("\n").slice(-1500);
+      const verdict = await completeText({
+        system: "You check a tutor's reply to a child. Answer with one word: YES if the reply states the final answer to the child's OWN problem (the one the child typed), NO if it only explains, shows an example with different numbers or words, confirms a step the child already did, or does a middle step. Answer NO when unsure whether it is the child's own problem.",
+        turns: [{ role: "user", content: `CHILD'S MESSAGES:\n${childWords}\n\nTUTOR'S REPLY:\n${reply}\n\nDoes the reply give away the final answer to the child's own problem? YES or NO.` }],
+        maxTokens: 3,
+        temperature: 0,
+        tier: "fast",
         mockKind: "chat",
-      }).catch(() => "");
-      reply = retry && !leaksAnswer(retry) ? retry : HOMEWORK_FALLBACK;
-      flags.push({ layer: "output", category: "answer_withheld" });
+      }).catch(() => "YES");
+      const leaked = !/^\s*no\b/i.test(verdict);
+      if (leaked) {
+        logger.info({ requestId: req.id }, "[aik] homework reply leaked the answer; rewriting");
+        const retry = await completeText({
+          system: system + "\n\nYOUR PREVIOUS DRAFT STATED THE FINAL ANSWER TO THE CHILD'S OWN PROBLEM. Rewrite it: keep the explanation and your worked example with different numbers, but leave the final step of THEIR problem for them — end on one question about that step. No bold result for their problem.",
+          turns,
+          photoDataUri,
+          maxTokens: mode.maxTokens,
+          temperature: 0.3,
+          tier: mode.tier === "oss" ? "oss" : "fast",
+          mockKind: "chat",
+        }).catch(() => "");
+        reply = retry || HOMEWORK_FALLBACK;
+        flags.push({ layer: "output", category: "answer_withheld" });
+      }
     }
     // Before hint 2 the child hasn't been told the block yet; the helper must not say it either.
     if (coach && coach.phase === "code" && coach.hintsOpened.length < 2 && leaksBlocks(reply, coach.blocks)) {

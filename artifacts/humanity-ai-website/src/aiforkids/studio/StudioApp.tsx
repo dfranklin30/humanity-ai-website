@@ -589,6 +589,7 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                   avatar={me.child.avatar}
                   mic={me.class.micEnabled !== false}
                   placeholder={mode.id === "homework" ? DESK_TOOLS.find((t) => t.id === deskTool)?.placeholder : undefined}
+                  quickReplies={mode.id === "homework" ? STUDY_DESK_QUICK_REPLIES[deskTool] ?? STUDY_DESK_QUICK_REPLIES.hint : undefined}
                 />
               </div>
               <div className="space-y-3">
@@ -598,13 +599,22 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
                   <p className="mt-2 text-slate-700">{mode.blurb}</p>
                 </Card>
                 <Card tone="warn" className="text-sm text-slate-700">
-                  <p className="font-bold text-amber-800">How to get the most help</p>
-                  <ul className="mt-1 list-disc space-y-1 pl-5">
-                    <li>Type the problem exactly as it's written.</li>
-                    <li>Say what you tried, even if it went wrong.</li>
-                    <li>The helper explains steps; you do the answer.</li>
-                    <li>Still stuck? Ask your facilitator or a grown-up.</li>
-                  </ul>
+                  <p className="font-bold text-amber-800">{mode.id === "homework" ? "How the tutor works" : "How to get the most help"}</p>
+                  {mode.id === "homework" ? (
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                      <li>Type the problem exactly as it's written, or snap a photo of it.</li>
+                      <li>It explains the idea, shows an example with other numbers, then you do one step.</li>
+                      <li>Stuck? Tap “I still don't get it” and it does the next step with you.</li>
+                      <li>The last step is always yours. Still stuck? Ask your facilitator.</li>
+                    </ul>
+                  ) : (
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                      <li>Type the problem exactly as it's written.</li>
+                      <li>Say what you tried, even if it went wrong.</li>
+                      <li>The helper explains steps; you do the answer.</li>
+                      <li>Still stuck? Ask your facilitator or a grown-up.</li>
+                    </ul>
+                  )}
                 </Card>
               </div>
             </div>
@@ -829,6 +839,38 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
     </div>
   );
 }
+
+/** One-tap follow-ups for the Study Desk, so a stuck child never has to compose "I don't understand" from scratch. */
+const STUDY_DESK_QUICK_REPLIES: Partial<Record<DeskTool, { label: string; message?: string; fill?: string }[]>> = {
+  hint: [
+    { label: "🤔 I still don't get it", message: "I still don't get it. Can you do the next step with me and show me how?" },
+    { label: "💡 Show me an example", message: "Show me an example like mine with different numbers, all the way to the end." },
+    { label: "✏️ I think the next step is…", fill: "I think the next step is " },
+    { label: "🎯 Let me practise this", message: "Give me 3 practice problems like this one." },
+  ],
+  lesson: [
+    { label: "🤔 Say it a simpler way", message: "Can you explain that a simpler way, with a picture in words?" },
+    { label: "💡 One more example", message: "Show me one more worked example, a bit harder." },
+    { label: "✏️ Let me try my problem", fill: "OK, for my problem the first step is " },
+  ],
+  practice: [
+    { label: "✏️ My answers are…", fill: "My answers: 1) " },
+    { label: "🔁 Easier ones please", message: "Those are too hard. Give me 3 easier ones." },
+    { label: "🔥 Harder ones please", message: "Those were easy. Give me 3 harder ones." },
+  ],
+  check: [
+    { label: "🤔 Why is that one wrong?", message: "Why is that one wrong? Show me the step with an example." },
+    { label: "🔁 Let me try that one again", fill: "Trying again: " },
+  ],
+  read: [
+    { label: "✏️ My answers are…", fill: "My answers: 1) " },
+    { label: "📖 Another passage", message: "Give me another passage on the same topic, a bit harder." },
+  ],
+  research: [
+    { label: "🔍 More about fact 1", message: "Tell me more about fact 1, in kid words." },
+    { label: "❓ Which facts should I check first?", message: "Which of these facts should I check first, and why?" },
+  ],
+};
 
 /** The Study Desk's drawers: a subject and a tool. The tool changes what the helper is allowed to do. */
 function StudyDeskBar({ tool, subject, onTool, onSubject }: { tool: DeskTool; subject: DeskSubject | null; onTool: (t: DeskTool) => void; onSubject: (s: DeskSubject | null) => void }) {
