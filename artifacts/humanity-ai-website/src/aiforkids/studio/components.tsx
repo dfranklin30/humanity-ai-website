@@ -10,7 +10,7 @@ import { SiteView, AdventureView } from "./AdvancedViews";
 import { RobotMissionView, RobotViewContext } from "./RobotMission";
 import { BlocksStudio } from "./blocks/BlocksStudio";
 import { AgentView, LingoView } from "./LingoAgent";
-import { withGameControls } from "./gameControls";
+import { listenForPadSpeed, withGameControls } from "./gameControls";
 
 /* ------------------------------------------------------------------ *
  * Primitives sized for small hands and projectors
@@ -112,6 +112,8 @@ function guessCanvasAspect(html: string): number | null {
 export function GameFrame({ html, title, tall, controls }: { html: string; title: string; tall?: boolean; controls?: boolean }) {
   const doc = useMemo(() => (controls ? withGameControls(html) : html), [html, controls]);
   const aspect = useMemo(() => guessCanvasAspect(html), [html]);
+  // The in-frame speed slider reports up here; the next game opens at that speed.
+  useEffect(() => (controls ? listenForPadSpeed() : undefined), [controls]);
   return (
     <iframe
       title={title}

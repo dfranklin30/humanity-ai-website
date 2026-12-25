@@ -906,7 +906,7 @@ OUTPUT FORMAT:
 - Start with <!DOCTYPE html>. Put all CSS in one <style> and all JavaScript in one inline <script>. No external files, no libraries, no imports.
 - Absolutely no network: no fetch, XMLHttpRequest, WebSocket, <a> links, <form>, <iframe>, or URLs anywhere. No localStorage or cookies. No alert/prompt/confirm. No window.parent or window.top. ${opts.soundEnabled ? "Simple sounds via AudioContext are allowed." : "No sound at all: no <audio>, no AudioContext."}
 - Keep the whole document under 9,000 characters. Use a <canvas> no larger than 640x400, big shapes and emoji for characters, bright colors, large readable text.
-- Controls: arrow keys AND mouse/touch pointer movement. Show score and lives on screen. Show a friendly "Game over! Score N" and a Play Again button (a <button> element with an onclick handler is fine).
+- Controls: arrow keys AND mouse/touch pointer movement. Movement is continuous, never one jump per key event: keep a set of held keys (keydown adds, keyup removes) and move the hero every frame while a key is held, fast enough to cross the canvas in about 2 seconds; the hero follows the pointer when it moves. Show score and lives on screen. Show a friendly "Game over! Score N" and a Play Again button (a <button> element with an onclick handler is fine).
 - Make the game genuinely playable: things fall or move, the hero collects and dodges, difficulty rises gently.
 - Include the game title at the top of the page. Put a one-line HTML comment at the very top of the <body>: <!-- SUMMARY: one short sentence describing the game for a child -->`;
     case "advanced":

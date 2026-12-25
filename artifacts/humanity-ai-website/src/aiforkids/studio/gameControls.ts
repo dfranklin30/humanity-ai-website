@@ -25,14 +25,33 @@ var KEYS = {
   start: { key: "Enter", code: "Enter", keyCode: 13 }
 };
 var held = {};
-function send(type, name) {
+/* Sensitivity: how many key presses a second a HELD button sends. Many games
+   move one step per keydown, so a single tap barely moves the hero; holding
+   the button repeats the key like a real keyboard does, and the player can
+   tune how fast (1 = gentle, 10 = turbo). The Studio remembers the setting. */
+var SPEEDS = [4, 8, 12, 18, 25, 32, 40, 50, 60, 75];
+var speed = Math.max(1, Math.min(10, Number(window.__kaiSpeed) || 5));
+var timers = {};
+function send(type, name, repeat) {
   var k = KEYS[name]; if (!k) return;
-  var ev = new KeyboardEvent(type, { key: k.key, code: k.code, bubbles: true, cancelable: true });
+  var ev = new KeyboardEvent(type, { key: k.key, code: k.code, bubbles: true, cancelable: true, repeat: !!repeat });
   try { Object.defineProperty(ev, "keyCode", { get: function(){ return k.keyCode; } }); Object.defineProperty(ev, "which", { get: function(){ return k.keyCode; } }); } catch (e) {}
   (document.activeElement || document.body || document).dispatchEvent(ev);
 }
-function press(name) { if (held[name]) return; held[name] = 1; send("keydown", name); }
-function release(name) { if (!held[name]) return; held[name] = 0; send("keyup", name); }
+function press(name) {
+  if (held[name]) return; held[name] = 1; send("keydown", name);
+  if (name === "a" || name === "start") return; /* buttons fire once; directions repeat while held */
+  var first = true;
+  timers[name] = setInterval(function(){ if (!held[name]) return; send("keydown", name, !first); first = false; }, Math.round(1000 / SPEEDS[speed - 1]));
+}
+function release(name) { if (!held[name]) return; held[name] = 0; if (timers[name]) { clearInterval(timers[name]); timers[name] = 0; } send("keyup", name); }
+function setSpeed(n) {
+  speed = Math.max(1, Math.min(10, Math.round(Number(n) || 5)));
+  for (var h in held) if (held[h] && timers[h]) { var nm = h; clearInterval(timers[nm]); timers[nm] = setInterval(function(){ if (held[nm]) send("keydown", nm, true); }, Math.round(1000 / SPEEDS[speed - 1])); }
+  try { window.parent.postMessage({ type: "kai-pad-speed", value: speed }, "*"); } catch (e) {}
+  if (speedLabel) speedLabel.textContent = "Speed " + speed;
+  if (speedInput) speedInput.value = String(speed);
+}
 
 var css = document.createElement("style");
 css.textContent = ".kai-pad{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;align-items:flex-end;padding:10px 12px;pointer-events:none;z-index:2147483646;user-select:none;-webkit-user-select:none;touch-action:none}" +
@@ -41,7 +60,9 @@ css.textContent = ".kai-pad{position:fixed;inset:auto 0 0 0;display:none;justify
   ".kai-pad button{pointer-events:auto;border:0;border-radius:14px;background:rgba(255,255,255,.55);color:#1e1b4b;font:800 22px system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.25);touch-action:none;-webkit-tap-highlight-color:transparent}" +
   ".kai-pad button.down{background:rgba(196,181,253,.9)}" +
   ".kai-a{width:72px;height:72px;border-radius:50%!important;font-size:24px!important}" +
-  ".kai-toggle{position:fixed;top:6px;right:6px;z-index:2147483647;border:0;border-radius:999px;padding:4px 10px;background:rgba(255,255,255,.75);color:#4c1d95;font:700 12px system-ui,sans-serif;cursor:pointer}";
+  ".kai-toggle{position:fixed;top:6px;right:6px;z-index:2147483647;border:0;border-radius:999px;padding:4px 10px;background:rgba(255,255,255,.75);color:#4c1d95;font:700 12px system-ui,sans-serif;cursor:pointer}" +
+  ".kai-speed{position:fixed;top:6px;right:118px;z-index:2147483647;display:none;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;background:rgba(255,255,255,.75);color:#4c1d95;font:700 12px system-ui,sans-serif}" +
+  ".kai-speed.on{display:flex}.kai-speed input{width:90px;accent-color:#7c3aed}";
 document.head.appendChild(css);
 
 var pad = document.createElement("div");
@@ -53,8 +74,16 @@ pad.innerHTML = '<div class="kai-dpad"><span></span><button data-k="up" aria-lab
 var toggle = document.createElement("button");
 toggle.className = "kai-toggle";
 toggle.type = "button";
+var speedBox = document.createElement("label");
+speedBox.className = "kai-speed";
+speedBox.title = "How fast a held arrow moves things. Slide up if one tap barely moves your hero.";
+speedBox.innerHTML = '<span class="kai-speed-label">Speed ' + speed + '</span><input type="range" min="1" max="10" step="1" value="' + speed + '" aria-label="Control speed">';
+var speedLabel = speedBox.querySelector(".kai-speed-label");
+var speedInput = speedBox.querySelector("input");
+speedInput.addEventListener("input", function(){ setSpeed(speedInput.value); });
+speedInput.addEventListener("pointerdown", function(e){ e.stopPropagation(); });
 
-function setOn(on) { pad.classList.toggle("on", on); toggle.textContent = on ? "🎮 Hide controls" : "🎮 Controls"; }
+function setOn(on) { pad.classList.toggle("on", on); speedBox.classList.toggle("on", on); toggle.textContent = on ? "🎮 Hide controls" : "🎮 Controls"; }
 var touch = false;
 try { touch = window.matchMedia("(hover: none), (pointer: coarse)").matches; } catch (e) {}
 toggle.addEventListener("click", function(){ setOn(!pad.classList.contains("on")); });
@@ -74,6 +103,7 @@ function mount() {
   if (!document.body) return setTimeout(mount, 30);
   document.body.appendChild(pad);
   document.body.appendChild(toggle);
+  document.body.appendChild(speedBox);
   setOn(touch);
 }
 mount();
@@ -105,8 +135,38 @@ window.addEventListener("gamepadconnected", startPoll);
 try { var gl = navigator.getGamepads ? navigator.getGamepads() : []; for (var j = 0; j < gl.length; j++) if (gl[j]) { startPoll(); break; } } catch (e) {}
 })();`;
 
-/** The game's HTML with the controls script added just before </body>. */
-export function withGameControls(html: string): string {
-  const tag = `<script>${SCRIPT}</script>`;
+const SPEED_KEY = "aik-pad-speed";
+
+/** The control speed the player last chose on this device (1–10, default 5). */
+export function savedPadSpeed(): number {
+  try {
+    const n = Number(localStorage.getItem(SPEED_KEY));
+    return n >= 1 && n <= 10 ? n : 5;
+  } catch {
+    return 5;
+  }
+}
+
+/** Remembers a speed the in-frame slider sent up (the frame's own storage is sandboxed away). */
+export function listenForPadSpeed(): () => void {
+  const onMessage = (e: MessageEvent) => {
+    const d = e.data as { type?: string; value?: unknown } | null;
+    if (!d || d.type !== "kai-pad-speed") return;
+    const n = Number(d.value);
+    if (n >= 1 && n <= 10) {
+      try {
+        localStorage.setItem(SPEED_KEY, String(Math.round(n)));
+      } catch {
+        /* private window */
+      }
+    }
+  };
+  window.addEventListener("message", onMessage);
+  return () => window.removeEventListener("message", onMessage);
+}
+
+/** The game's HTML with the controls script added just before </body>, at the player's saved speed. */
+export function withGameControls(html: string, speed = savedPadSpeed()): string {
+  const tag = `<script>window.__kaiSpeed=${Math.max(1, Math.min(10, Math.round(speed)))};${SCRIPT}</script>`;
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${tag}</body>`) : `${html}${tag}`;
 }
