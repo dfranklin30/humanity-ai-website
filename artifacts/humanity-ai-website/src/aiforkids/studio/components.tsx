@@ -665,6 +665,7 @@ export function ChatPanel({
   avatar,
   placeholder,
   mic = true,
+  quickReplies,
 }: {
   mode: ModeDef;
   messages: ChatMsg[];
@@ -679,8 +680,11 @@ export function ChatPanel({
   placeholder?: string;
   /** False hides the microphone button (class setting). */
   mic?: boolean;
+  /** One-tap follow-ups shown under the latest reply (the Study Desk: "show me an example", "I still don't get it"…). `fill` puts words in the box instead of sending. */
+  quickReplies?: { label: string; message?: string; fill?: string }[];
 }) {
   const [text, setText] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [interim, setInterim] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ dataUri: string; name: string } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -713,6 +717,27 @@ export function ChatPanel({
                   {s.label}
                 </button>
               ))}
+          </div>
+        )}
+        {!busy && messages.length > 0 && messages[messages.length - 1].role === "assistant" && quickReplies && quickReplies.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="quick-replies">
+            {quickReplies.map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                disabled={turnsLeft <= 0}
+                onClick={() => {
+                  if (q.message) onSend(q.message);
+                  else if (q.fill !== undefined) {
+                    setText(q.fill);
+                    inputRef.current?.focus();
+                  }
+                }}
+                className="rounded-full bg-white px-3 py-1.5 text-sm font-bold text-violet-800 ring-1 ring-violet-300 transition hover:bg-violet-100 disabled:opacity-50"
+              >
+                {q.label}
+              </button>
+            ))}
           </div>
         )}
         {busy && <div className="mt-2"><Spinner label="Thinking…" /></div>}
@@ -779,6 +804,7 @@ export function ChatPanel({
           </>
         )}
         <input
+          ref={inputRef}
           value={interim ?? text}
           maxLength={maxChars}
           onChange={(e) => {
