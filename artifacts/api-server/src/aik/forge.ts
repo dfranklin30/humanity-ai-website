@@ -309,12 +309,27 @@ export async function forgeGame(opts: {
   }
 
   /* 3-4. Verify and repair ---------------------------------------- */
+  // Painted sprites that the code never draws are a broken game to a child
+  // ("where's my penguin?"). Seen live: a repair rewrote the code and dropped
+  // every window.AIK_ART reference, and the game shipped as coloured boxes.
+  const artUnused = (doc: string): VerifyReport["issues"] => {
+    if (!art) return [];
+    const names = Object.keys(art.sprites ?? {});
+    if (!names.length && !art.background) return [];
+    const code = stripArt(doc);
+    if (/window\.AIK_ART|AIK_ART\s*[.?[]/.test(code.replace(/<!-- window\.AIK_ART is injected here -->/, ""))) return [];
+    return [{ kind: "missing", detail: `The painted pictures are never drawn. window.AIK_ART.sprites has ${names.map((n) => `"${n}"`).join(", ")}${art.background ? ' and window.AIK_ART.background' : ""} (data URLs): load each into an Image and drawImage it for that character${art.background ? ", and draw the background first each frame" : ""}, keeping a coloured-shape fallback until the image has loaded.` }];
+  };
+  const withArt = (r: VerifyReport, doc: string): VerifyReport => {
+    const extra = artUnused(doc);
+    return extra.length ? { ...r, ok: false, issues: [...r.issues, ...extra] } : r;
+  };
   let repairs = 0;
   // The step has to WRAP the work, not follow it. Running the check first and
   // then opening the step measured an empty interval, which is why every build
   // reported a 0.0s code check and made the whole trace look like theatre.
   steps.begin("verify", "Testing it");
-  let report: VerifyReport = verifyGameHtml(html);
+  let report: VerifyReport = withArt(verifyGameHtml(html), html);
   logger.info(
     { ok: report.ok, issues: report.issues.length, drawCalls: report.observed.drawCalls, hasLoop: report.observed.hasLoop, listeners: report.observed.listeners.length },
     "[forge] verified game",
@@ -339,7 +354,7 @@ export async function forgeGame(opts: {
         break;
       }
       if (art && !/window\.AIK_ART\s*=/.test(next)) next = injectArt(next, art);
-      const nextReport = verifyGameHtml(next);
+      const nextReport = withArt(verifyGameHtml(next), next);
       // Only accept a repair that genuinely improves matters.
       if (nextReport.issues.length <= report.issues.length) {
         html = next;
@@ -393,8 +408,8 @@ Do not suggest anything needing network, sound${soundEnabled ? " beyond AudioCon
         });
         let next = extractDocument(polished);
         if (next && art && !/window\.AIK_ART\s*=/.test(next)) next = injectArt(next, art);
-        const nextReport = next ? verifyGameHtml(next) : null;
-        // Polish is optional: never ship a polished version that broke.
+        const nextReport = next ? withArt(verifyGameHtml(next), next) : null;
+        // Polish is optional: never ship a polished version that broke (or lost its pictures).
         if (next && nextReport?.ok) {
           html = next;
           report = nextReport;
