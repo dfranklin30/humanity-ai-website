@@ -12,6 +12,7 @@ import type { ModeId, ArtifactKind, RobotKit } from "./store";
 import { LANGUAGE_LABELS, LANGUAGE_TOPICS } from "./langdata";
 import { SNAP_FORMAT_PROMPT, SNAP_SPRITES } from "./snap";
 import { agentMakerPrompt } from "./agent";
+import { QUEST_FORMAT } from "./quest";
 
 export type FieldDef = {
   key: string;
@@ -946,13 +947,8 @@ OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences: {"title": stri
 - tip: one encouraging sentence (max 18 words) about something the child chose well.
 - REMIXES: if the change asks for a remix or a new style, keep the lyrics WORD FOR WORD (same lines, same order) and change only musicPrompt (and add the style to the title, e.g. "Build It, Test It! (Marching Band Remix)").`;
     case "quest":
-      return `You help children start a project about a topic they love. You produce a FIRST DRAFT that the child must check; you are honest that facts need checking.${COMMON_RULES}
-OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
-{"title": string, "items": [{"text": string, "checkMe": true, "sourceHint": string, "answer": string} x5-8], "nextIdea": string}
-- For a fact list: each item is one simple fact (max 20 words). For a quiz: "text" is the QUESTION ONLY and the answer goes in the separate "answer" field — never inside the question, so the list can be printed and handed to a child as-is. For anything that is not a quiz, leave "answer" out. For a slideshow outline: each item is a slide title plus one line. For an invention pitch: items are Problem, Idea, How it works, Who it helps, What to build first.
-- sourceHint: a kid-safe place to check (a library book about..., Britannica Kids, National Geographic Kids, a science museum site). Never a URL.
-- nextIdea: one sentence suggesting the next step the child can do themselves.
-- Topics about health, medicine, safety, weapons, or personal problems: reply ONLY with REDIRECT.`;
+      return `You help children aged 8–11 start a project about a topic they love. You produce a FIRST DRAFT the child must check, so every item is specific enough to be checked, and you say where.${COMMON_RULES}
+${QUEST_FORMAT}`;
   }
 }
 

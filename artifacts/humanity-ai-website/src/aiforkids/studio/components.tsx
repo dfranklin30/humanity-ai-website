@@ -307,7 +307,7 @@ function ArtifactBody({ artifact, compact, showFidelity }: { artifact: Artifact;
     } catch {
       /* ignore */
     }
-    return <QuestView data={data} title={artifact.title} compact={compact} />;
+    return <QuestView data={data} title={artifact.title} compact={compact} artifactId={artifact.id} />;
   }
 
   if (artifact.kind === "video") {
@@ -1195,17 +1195,31 @@ function Field({ def, value, maxChars, mic, busy, onChange }: { def: FieldDef; v
  * separate: hidden for a student sheet, shown for the answer key. Both views
  * print cleanly (the print button opens a plain page with just the list).
  */
-function QuestView({ data, title, compact }: { data: { title?: string; items?: { text: string; sourceHint: string; answer?: string }[]; nextIdea?: string }; title: string; compact?: boolean }) {
+type QuestItemData = { text: string; why?: string; sourceHint: string; answer?: string; verdict?: "likely" | "double-check" | "fixed"; note?: string };
+type QuestData = { title?: string; topic?: string; make?: string; intro?: string; items?: QuestItemData[]; words?: { word: string; meaning: string }[]; bigQuestion?: string; nextIdea?: string; image?: string; checked?: boolean };
+
+const VERDICT: Record<NonNullable<QuestItemData["verdict"]>, { label: string; cls: string }> = {
+  likely: { label: "✅ Looks right to a second helper", cls: "bg-emerald-100 text-emerald-900" },
+  "double-check": { label: "⚠️ Double-check this one", cls: "bg-amber-100 text-amber-900" },
+  fixed: { label: "🔧 Fixed by the checker", cls: "bg-sky-100 text-sky-900" },
+};
+
+function QuestView({ data, title, compact, artifactId }: { data: QuestData; title: string; compact?: boolean; artifactId: number }) {
   const items = data.items ?? [];
   const isQuiz = items.some((it) => it.answer);
   const [showAnswers, setShowAnswers] = useState(false);
   const [revealed, setRevealed] = useState<Record<number, boolean>>({});
+  const [ticked, setTicked] = useState<Record<number, boolean>>({});
+  const image = data.image ? mediaSrc(artifactId, data.image as never) : undefined;
+  const done = items.filter((_, i) => ticked[i]).length;
   function printSheet(withAnswers: boolean) {
     const esc = (t: string) => String(t ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string);
     const rows = items
-      .map((it, i) => `<li><p class="q">${esc(it.text)}</p>${withAnswers ? `<p class="a">Answer: ${esc(it.answer ?? "")}</p>` : isQuiz ? `<p class="line">&nbsp;</p>` : ""}<p class="s">Check me: ${esc(it.sourceHint)}</p></li>`)
+      .map((it, i) => `<li><p class="q">${esc(it.text)}</p>${withAnswers ? `<p class="a">Answer: ${esc(it.answer ?? "")}${it.why ? ` — ${esc(it.why)}` : ""}</p>` : isQuiz ? `<p class="line">&nbsp;</p>` : it.why ? `<p class="w">${esc(it.why)}</p>` : ""}<p class="s">☐ Check me: ${esc(it.sourceHint)}${it.verdict === "double-check" && it.note ? ` — ${esc(it.note)}` : ""}</p></li>`)
       .join("");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.title ?? title)}</title><style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#111}h1{font-size:22px}ol{padding-left:24px}li{margin:14px 0}.q{font-size:16px;font-weight:600;margin:0}.a{margin:4px 0 0;color:#166534;font-weight:600}.s{margin:4px 0 0;font-size:12px;color:#92400e}.line{border-bottom:1px solid #999;height:22px;margin:6px 0 0}.name{font-size:14px;margin-bottom:20px}</style></head><body><h1>${esc(data.title ?? title)}${withAnswers ? " (answer key)" : ""}</h1>${withAnswers ? "" : '<p class="name">Name: ____________________________</p>'}<ol>${rows}</ol></body></html>`;
+    const words = data.words?.length ? `<h2>Words to know</h2><ul>${data.words.map((w) => `<li><b>${esc(w.word)}</b> — ${esc(w.meaning)}</li>`).join("")}</ul>` : "";
+    const big = data.bigQuestion ? `<p class="big">Big question: ${esc(data.bigQuestion)}</p>` : "";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.title ?? title)}</title><style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#111}h1{font-size:22px}h2{font-size:16px;margin-top:24px}ol{padding-left:24px}li{margin:14px 0}.q{font-size:16px;font-weight:600;margin:0}.w{margin:3px 0 0;font-size:13px;color:#334155}.a{margin:4px 0 0;color:#166534;font-weight:600}.s{margin:4px 0 0;font-size:12px;color:#92400e}.line{border-bottom:1px solid #999;height:22px;margin:6px 0 0}.name{font-size:14px;margin-bottom:20px}.big{margin-top:20px;font-weight:700;color:#4c1d95}.intro{color:#334155}</style></head><body><h1>${esc(data.title ?? title)}${withAnswers ? " (answer key)" : ""}</h1>${withAnswers ? "" : '<p class="name">Name: ____________________________</p>'}${data.intro ? `<p class="intro">${esc(data.intro)}</p>` : ""}<ol>${rows}</ol>${words}${big}</body></html>`;
     const w = window.open("", "_blank");
     if (!w) return;
     w.document.write(html);
@@ -1214,8 +1228,19 @@ function QuestView({ data, title, compact }: { data: { title?: string; items?: {
     w.print();
   }
   return (
-    <div className="space-y-3">
-      <Notice tone="info">These are first-draft ideas from the AI. Your job: check each one in a book or a kid-safe site, then mark it ✅ on paper.</Notice>
+    <div className="space-y-3" data-testid="quest-view">
+      {(image || data.intro) && (
+        <div className={cx("overflow-hidden rounded-3xl bg-white ring-2 ring-violet-100", image && !compact ? "grid sm:grid-cols-[200px_1fr]" : "")}>
+          {image && <img src={image} alt={data.topic ?? ""} className={cx("w-full object-cover", compact ? "max-h-48" : "h-full")} />}
+          <div className="p-4">
+            {data.topic && <p className="text-xs font-black uppercase tracking-wide text-violet-700">{data.make ?? "Fact sheet"} · {data.topic}</p>}
+            {data.intro && <p className="mt-1 text-base font-semibold text-slate-800">{data.intro}</p>}
+            <p className="mt-2 text-sm text-slate-600">
+              {data.checked ? "A second helper read every item and marked it. " : ""}These are first-draft ideas from the AI: check each one in a book or a kid-safe site and tick it off. {done > 0 && <b>{done} of {items.length} checked.</b>}
+            </p>
+          </div>
+        </div>
+      )}
       {isQuiz && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setShowAnswers((v) => !v)} className="rounded-full bg-violet-100 px-3 py-1.5 text-sm font-bold text-violet-800 ring-1 ring-violet-200 hover:bg-violet-200">
@@ -1233,27 +1258,72 @@ function QuestView({ data, title, compact }: { data: { title?: string; items?: {
           )}
         </div>
       )}
+      {!isQuiz && !compact && (
+        <button type="button" onClick={() => printSheet(false)} className="rounded-full bg-white px-3 py-1.5 text-sm font-bold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50">
+          🖨️ Print the sheet
+        </button>
+      )}
       <ol className="space-y-2">
         {items.map((it, i) => (
-          <li key={i} className="rounded-2xl bg-white p-4 ring-2 ring-slate-200">
-            <p className="text-base font-semibold text-slate-900">
-              <span className="mr-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-violet-100 text-sm font-bold text-violet-800">{i + 1}</span>
-              {it.text}
-            </p>
-            {it.answer &&
-              (showAnswers || revealed[i] ? (
-                <p className="mt-1 text-sm font-semibold text-green-800">Answer: {it.answer}</p>
-              ) : (
-                <button type="button" onClick={() => setRevealed((r) => ({ ...r, [i]: true }))} className="mt-1 text-sm font-bold text-violet-700 underline decoration-dotted">
-                  Reveal the answer
-                </button>
-              ))}
-            <p className="mt-1 text-sm text-slate-600">
-              <span className="font-bold text-amber-700">Check me:</span> {it.sourceHint}
-            </p>
+          <li key={i} className={cx("rounded-2xl bg-white p-4 ring-2", ticked[i] ? "ring-emerald-300" : "ring-slate-200")} data-testid={`quest-item-${i + 1}`}>
+            <div className="flex items-start gap-3">
+              <button
+                type="button"
+                onClick={() => setTicked((t) => ({ ...t, [i]: !t[i] }))}
+                className={cx("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ring-2", ticked[i] ? "bg-emerald-500 text-white ring-emerald-500" : "bg-violet-100 text-violet-800 ring-transparent hover:ring-violet-300")}
+                aria-pressed={Boolean(ticked[i])}
+                title={ticked[i] ? "Checked! Tap to untick" : "Tap when you've checked it"}
+              >
+                {ticked[i] ? "✓" : i + 1}
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-semibold text-slate-900">{it.text}</p>
+                {it.why && !it.answer && <p className="mt-1 text-sm text-slate-600">{it.why}</p>}
+                {it.answer &&
+                  (showAnswers || revealed[i] ? (
+                    <p className="mt-1 text-sm font-semibold text-green-800">
+                      Answer: {it.answer}
+                      {it.why && <span className="font-normal text-slate-600"> — {it.why}</span>}
+                    </p>
+                  ) : (
+                    <button type="button" onClick={() => setRevealed((r) => ({ ...r, [i]: true }))} className="mt-1 text-sm font-bold text-violet-700 underline decoration-dotted">
+                      Reveal the answer
+                    </button>
+                  ))}
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                  {it.verdict && <span className={cx("rounded-full px-2 py-0.5 font-bold", VERDICT[it.verdict].cls)}>{VERDICT[it.verdict].label}</span>}
+                  {it.note && <span className="text-slate-600">{it.note}</span>}
+                </div>
+                <p className="mt-1 text-sm text-slate-600">
+                  <span className="font-bold text-amber-700">Check it here:</span> {it.sourceHint}
+                </p>
+              </div>
+            </div>
           </li>
         ))}
       </ol>
+      {(data.words?.length || data.bigQuestion) && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {data.words && data.words.length > 0 && (
+            <div className="rounded-2xl bg-sky-50 p-4 ring-1 ring-sky-200">
+              <p className="text-xs font-black uppercase tracking-wide text-sky-800">Words to know</p>
+              <ul className="mt-1 space-y-1 text-sm text-slate-800">
+                {data.words.map((w) => (
+                  <li key={w.word}>
+                    <b>{w.word}</b> — {w.meaning}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {data.bigQuestion && (
+            <div className="rounded-2xl bg-violet-50 p-4 ring-1 ring-violet-200">
+              <p className="text-xs font-black uppercase tracking-wide text-violet-800">Big question for your project</p>
+              <p className="mt-1 text-base font-bold text-violet-900">{data.bigQuestion}</p>
+            </div>
+          )}
+        </div>
+      )}
       {data.nextIdea && <p className="text-base font-semibold text-violet-800">Next idea: {data.nextIdea}</p>}
     </div>
   );
