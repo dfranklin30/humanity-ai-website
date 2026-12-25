@@ -178,6 +178,7 @@ OUTPUT FORMAT:
 - Absolutely no network: no fetch, XMLHttpRequest, WebSocket, <a>, <form>, <iframe>, or URLs anywhere. No localStorage or cookies. No alert/prompt/confirm. No window.parent or window.top. ${soundEnabled ? "Simple AudioContext sounds are allowed." : "No sound at all: no <audio>, no AudioContext."}
 - Keep the document under ${charBudget.toLocaleString()} characters. Canvas at most 900x560.
 - Controls must work with BOTH arrow keys and pointer/touch.
+- Movement is continuous, never one jump per key event: keep a set of held keys (keydown adds, keyup removes) and move the hero every frame while a key is held, at a speed that crosses the canvas in about 2 seconds; on pointer/touch, the hero follows the pointer's position. Never move only inside the keydown handler. The on-screen pad and gamepads send ordinary key events.
 - Include a title screen, a playable round, and a game-over screen with a Play Again button.
 - Put a one-line HTML comment at the top of <body>: <!-- SUMMARY: one short sentence describing the game for a child -->
 
