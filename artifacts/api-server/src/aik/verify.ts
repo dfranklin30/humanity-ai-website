@@ -196,9 +196,10 @@ function makeDom(state: { drawCalls: number; listeners: string[]; loopCalls: num
       return state.loopCalls;
     },
     cancelAnimationFrame: () => {},
-    setTimeout: (fn: () => void) => (queueTick(fn), 1),
+    // Timers count as "something animates" too, as the issue text promises.
+    setTimeout: (fn: () => void) => (state.loopCalls++, queueTick(fn), 1),
     clearTimeout: () => {},
-    setInterval: (fn: () => void) => (queueTick(fn), 1),
+    setInterval: (fn: () => void) => (state.loopCalls++, queueTick(fn), 1),
     clearInterval: () => {},
     performance: { now: () => state.loopCalls * 16.7 },
     Math,
@@ -314,9 +315,26 @@ export function verifyGameHtml(html: string): VerifyReport {
     return { ok: false, issues, observed: { drawCalls: 0, hasLoop: false, listeners: [], canvasSize: null, scriptChars: 0 } };
   }
 
-  const { win, doc, queue, fire, fireKey } = makeDom(state);
+  const { win, doc, queue, fire, fireKey, handlers } = makeDom(state);
   const sandbox: any = win;
   sandbox.document = doc;
+  // Inline handlers (<button onclick="startGame()">) are how many games start.
+  // Register each as a handler that runs its code in the game's own scope.
+  const inlineRe = /\son(click|pointerdown|mousedown|touchstart|keydown)\s*=\s*(["'])([\s\S]*?)\2/gi;
+  let im: RegExpExecArray | null;
+  while ((im = inlineRe.exec(html))) {
+    const code = im[3].replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    const type = im[1].toLowerCase();
+    handlers.push({
+      on: type,
+      el: null,
+      fn: (event: unknown) => {
+        sandbox.event = event;
+        new vm.Script(code, { filename: `inline-${type}.js` }).runInContext(sandbox, { timeout: 1000 });
+      },
+    });
+    state.listeners.push(`inline:${type}`);
+  }
 
   for (const src of scripts) {
     // 1. Does it parse at all?
@@ -353,15 +371,21 @@ export function verifyGameHtml(html: string): VerifyReport {
   let alive = drain();
 
   // 3b. A game that waits on a title screen is not a broken game. Do what a
-  // child does: press Play (every click handler), tap the canvas, press the
-  // arrow keys, Space and Enter — then give it frames again before judging.
+  // child does: press Play (every click handler, inline ones included) and tap
+  // the canvas, give it frames, then press the arrow keys, Space and Enter and
+  // give it frames again — only then judge whether anything animates.
   if (alive && (state.loopCalls === 0 || state.drawCalls === 0)) {
     const errors: unknown[] = [];
     for (const t of ["click", "pointerdown", "mousedown", "touchstart"]) errors.push(...fire(t));
-    for (const k of ["ArrowRight", " ", "Enter"]) errors.push(...fireKey(k));
     for (const t of ["pointerup", "mouseup", "touchend"]) fire(t);
-    if (errors.length) issues.push({ kind: "runtime", detail: `The game threw when the player pressed Play or a key: ${describeError(errors[0])}` });
+    if (errors.length) issues.push({ kind: "runtime", detail: `The game threw when the player pressed Play: ${describeError(errors[0])}` });
     alive = errors.length === 0 && drain();
+    if (alive) {
+      const keyErrors: unknown[] = [];
+      for (const k of ["ArrowRight", " ", "Enter"]) keyErrors.push(...fireKey(k));
+      if (keyErrors.length) issues.push({ kind: "runtime", detail: `The game threw when the player pressed a key: ${describeError(keyErrors[0])}` });
+      alive = keyErrors.length === 0 && drain();
+    }
   }
   // 3c. And a game that is running should survive the player doing things mid-game.
   if (alive && state.loopCalls > 0) {
