@@ -18,15 +18,15 @@
  */
 import { useContext, useEffect, useRef, useState } from "react";
 import { cx } from "../components/ui";
-import { ApiError, childRequest, childSubmit, hubRequest, hubSubmit, waitForRequest, type Artifact } from "./api";
-import { BigButton, Notice } from "./components";
+import { ApiError, childRequest, childSubmit, hubRequest, hubSubmit, waitForRequest, type Artifact, type Book } from "./api";
+import { BigButton, BookView, Notice } from "./components";
 import { RobotViewContext } from "./RobotMission";
 
 /* ------------------------------------------------------------------ *
  * Lingo
  * ------------------------------------------------------------------ */
 
-type Lingo = { term: string; meaning?: string; title: string; kidDefinition: string; pages: { text: string; scene?: string }[]; realExample?: string; check: { q: string; options: string[]; answer: number; why: string }[]; tryIt?: string };
+type Lingo = { term: string; meaning?: string; title: string; kidDefinition: string; pages: { text: string; scene?: string }[]; realExample?: string; check: { q: string; options: string[]; answer: number; why: string }[]; tryIt?: string; /** The lesson drawn and read aloud as a picture book (same pipeline as Story Maker). */ book?: Book };
 
 const SCENE_EMOJI: [RegExp, string][] = [
   [/owl/i, "🦉"],
@@ -59,7 +59,9 @@ export function LingoView({ artifact, compact }: { artifact: Artifact; compact?:
   const [picked, setPicked] = useState<Record<number, number>>({});
   if (!l || !Array.isArray(l.pages)) return <Notice>This lesson didn't load. Try making it again!</Notice>;
   const total = l.pages.length;
-  const atCheck = page >= total;
+  // With a picture book, the book is the lesson and the check sits under it.
+  const hasBook = Boolean(l.book && Array.isArray(l.book.pages) && l.book.pages.length);
+  const atCheck = hasBook || page >= total;
   const score = l.check.filter((c, i) => picked[i] === c.answer).length;
   const answered = Object.keys(picked).length;
   return (
@@ -68,6 +70,11 @@ export function LingoView({ artifact, compact }: { artifact: Artifact; compact?:
         <span className="rounded-full bg-indigo-600 px-3 py-1 text-sm font-black text-white">🗣️ {l.term}</span>
         <span className="text-sm font-semibold text-slate-700">{l.kidDefinition}</span>
       </div>
+      {hasBook && l.book && (
+        <div data-testid="lingo-book">
+          <BookView artifactId={artifact.id} book={l.book} compact={compact} />
+        </div>
+      )}
       {!atCheck ? (
         <div className="rounded-3xl bg-white p-5 ring-2 ring-indigo-100" data-testid={`lingo-page-${page + 1}`}>
           <div className="flex items-start gap-4">

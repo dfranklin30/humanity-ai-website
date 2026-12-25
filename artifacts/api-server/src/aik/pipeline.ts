@@ -27,7 +27,7 @@ import { putMedia, discardMedia } from "./media";
 import { verifyMicrobitCode } from "./verify";
 import { loadRemixContext, remixBlock, type RemixContext } from "./remix";
 import { screenCare, CARE_REPLY, screenInput, screenOutputText, scanGameCode, hardenGameHtml, stripLinks, contentSafetyImage, KID_MESSAGES, type Flag } from "./safety";
-import { isContentSafetyConfigured, isImageConfigured, isVideoConfigured } from "./config";
+import { isContentSafetyConfigured, isImageConfigured, isTtsConfigured, isVideoConfigured } from "./config";
 
 /* ------------------------------------------------------------------ *
  * Live feed
@@ -703,7 +703,79 @@ async function finalize(req: RequestRow, mode: ModeDef, artifact: NewArtifact, f
     await runMovie(req, artifact, flags);
     return;
   }
+  if (mode.id === "lingo" && (isImageConfigured() || isTtsConfigured())) {
+    await runLingoBook(req, artifact, flags);
+    return;
+  }
   await complete(req, artifact, flags);
+}
+
+type LingoContent = { title: string; kidDefinition: string; hero?: { name: string; look: string }; style?: string; coverScene?: string; pages: { text: string; scene?: string }[]; book?: Book; [k: string]: unknown };
+function safeParseLingo(content: string): LingoContent | null {
+  try {
+    const l = JSON.parse(content);
+    return l && Array.isArray(l.pages) ? (l as LingoContent) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lingo's lesson as a picture book: the same cover → pages → narration pipeline
+ * Story Maker uses, so the child's hero is drawn the same way on every page and
+ * each page reads itself. The words were already screened; a picture that is
+ * refused is skipped, never the lesson.
+ */
+async function runLingoBook(req: RequestRow, artifact: NewArtifact, flags: Flag[]): Promise<void> {
+  const lingo = safeParseLingo(artifact.content);
+  if (!lingo || !lingo.hero) {
+    await complete(req, artifact, flags);
+    return;
+  }
+  const { report, settle } = progressReporter(req);
+  const writing: ForgeStep[] = [{ key: "write", label: "Writing the lesson", state: "done", detail: lingo.title }];
+  report(writing);
+  const remix = remixContexts.get(req.id);
+  const draft: BookDraft = {
+    title: lingo.title,
+    hero: remix?.hero ? { name: remix.hero.name, look: remix.hero.look } : lingo.hero,
+    style: lingo.style || "cheerful cartoon",
+    coverScene: lingo.coverScene || lingo.pages[0]?.scene || `${lingo.hero.name} in the middle of the story`,
+    pages: lingo.pages.map((p) => ({ text: p.text, scene: p.scene || p.text })),
+    theEnd: lingo.kidDefinition,
+  };
+  const built = await buildBook({
+    requestId: req.id,
+    draft,
+    previous: lingo.book ?? null,
+    onProgress: (steps) => report([...writing, ...steps]),
+    heroReferencePng: remix?.portraitPng ?? null,
+    voice: remix?.voice ?? null,
+  });
+  if (!built.ok) {
+    await settle([...writing, ...built.steps]);
+    if (built.blocked) {
+      await discardMedia(req.id);
+      await holdOrBlock(req, built.message, [...flags, ...built.flags]);
+      return;
+    }
+    // No pictures this time: the lesson still reads fine as words.
+    await complete(req, { ...artifact, content: JSON.stringify({ ...lingo, book: undefined }) }, [...flags, ...built.flags]);
+    return;
+  }
+  await settle([...writing, ...built.steps]);
+  const hasPictures = Boolean(built.book.cover.image || built.book.pages.some((p) => p.image));
+  await complete(
+    req,
+    {
+      ...artifact,
+      content: JSON.stringify({ ...lingo, book: built.book }),
+      // Generated pictures wait for a facilitator, like a storybook's.
+      approved: !hasPictures,
+      kidNote: `${artifact.kidNote ?? ""} ${built.kidNote.replace(/^Your \d+-page (picture book|story)/, "Your picture-book lesson")}`.trim(),
+    },
+    [...flags, ...built.flags],
+  );
 }
 
 /** Progress reporting shared by the long builds: serialized writes plus a live-feed push. */
@@ -1640,7 +1712,7 @@ async function buildArtifact(
 
   /* ---- Lingo: an AI word, shown by the child's hero ------------------- */
   if (modeId === "lingo") {
-    const j = extractJson<{ term?: string; title?: string; kidDefinition?: string; pages?: { text?: string; scene?: string }[]; realExample?: string; check?: { q?: string; options?: string[]; answer?: number; why?: string }[]; tryIt?: string }>(raw);
+    const j = extractJson<{ term?: string; title?: string; kidDefinition?: string; hero?: { name?: string; look?: string }; style?: string; coverScene?: string; pages?: { text?: string; scene?: string }[]; realExample?: string; check?: { q?: string; options?: string[]; answer?: number; why?: string }[]; tryIt?: string }>(raw);
     if (!j || !Array.isArray(j.pages) || j.pages.length < 3) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
     const wanted = input.kind === "create" ? input.values.term : current ? safeTerm(current.content) : "";
     const term = Object.keys(LINGO_TERMS).includes(String(j.term)) ? String(j.term) : wanted && Object.keys(LINGO_TERMS).includes(wanted) ? wanted : "agent";
@@ -1653,17 +1725,26 @@ async function buildArtifact(
       })
       .filter((c): c is NonNullable<typeof c> => Boolean(c))
       .slice(0, 3);
+    const heroName = stripLinks(String(j.hero?.name ?? (input.kind === "create" ? input.values.hero : "") ?? "The hero").slice(0, 40)) || "The hero";
+    const heroLook = stripLinks(String(j.hero?.look ?? (input.kind === "create" ? input.values.hero : "") ?? "").slice(0, 400));
+    const prevLingo = current ? safeParseLingo(current.content) : null;
     const lingo = {
       term,
       meaning: LINGO_TERMS[term],
       title: stripLinks(String(j.title ?? `${term}, explained`).slice(0, 60)),
       kidDefinition: stripLinks(String(j.kidDefinition ?? LINGO_TERMS[term]).slice(0, 160)),
+      // For the illustrator (book.ts): the same hero on every page, in one style.
+      hero: { name: heroName, look: heroLook || `a friendly ${heroName}` },
+      style: ["bright watercolor", "soft crayon", "cut-paper collage", "cheerful cartoon", "cozy gouache"].includes(String(j.style)) ? String(j.style) : "cheerful cartoon",
+      coverScene: stripLinks(String(j.coverScene ?? pages[0]?.scene ?? "").slice(0, 160)),
       pages,
+      // A change request keeps the pictures of pages that did not change (finalize → runLingoBook).
+      ...(prevLingo?.book ? { book: prevLingo.book } : {}),
       realExample: stripLinks(String(j.realExample ?? "").slice(0, 200)),
       check,
       tryIt: stripLinks(String(j.tryIt ?? "").slice(0, 160)),
     };
-    const out = await screenOutputText([lingo.title, lingo.kidDefinition, ...pages.map((pg) => pg.text), lingo.realExample, ...check.flatMap((c) => [c.q, ...c.options, c.why]), lingo.tryIt].join("\n"));
+    const out = await screenOutputText([lingo.title, lingo.kidDefinition, lingo.hero.look, lingo.coverScene, ...pages.flatMap((pg) => [pg.text, pg.scene]), lingo.realExample, ...check.flatMap((c) => [c.q, ...c.options, c.why]), lingo.tryIt].join("\n"));
     if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
     return { ok: true, artifact: { kind: "lingo", title: lingo.title, content: JSON.stringify(lingo), mime: "application/json", summary: `${term}: ${lingo.kidDefinition}`.slice(0, 160), approved: true, kidNote: check.length ? "Read it, then try the check at the end!" : undefined } };
   }
