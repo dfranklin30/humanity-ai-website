@@ -1359,6 +1359,7 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
       if (answer !== null) {
         logger.info({ requestId: req.id }, "[aik] homework reply leaked the answer; rewriting");
         let fixed: string | null = null;
+        let lastDraft = reply;
         for (let attempt = 0; attempt < 2 && fixed === null; attempt++) {
           const retry = await completeText({
             system:
@@ -1372,6 +1373,7 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
             mockKind: "chat",
           }).catch(() => "");
           if (!retry) break;
+          lastDraft = retry;
           if (answer && containsAnswer(retry, answer)) continue;
           if (!answer && leaksAnswer(retry)) {
             const again = await judge(retry);
@@ -1381,6 +1383,14 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
             }
           }
           fixed = retry;
+        }
+        // Still leaking a number after two rewrites: keep the teaching and blank
+        // the answer out, worksheet-style, rather than throw the explanation away.
+        if (fixed === null && answer && /^-?\d+([.,/]\d+)?$/.test(answer.replace(/[.!]$/, "").trim())) {
+          const a = answer.replace(/[.!]$/, "").trim();
+          const esc = a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const masked = lastDraft.replace(new RegExp(`(^|[^\\d\\/])${esc}(?=[^\\d\\/]|$)`, "gi"), "$1▢");
+          fixed = masked.includes("▢") ? `${masked.trimEnd()}\n\n(The ▢ is yours to fill in!)` : null;
         }
         reply = fixed ?? HOMEWORK_FALLBACK;
         flags.push({ layer: "output", category: "answer_withheld" });
