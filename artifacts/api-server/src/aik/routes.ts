@@ -2650,6 +2650,8 @@ export function registerAikRoutes(app: Express): void {
       try {
         const j = JSON.parse(a.content);
         if (j?.format === "book") book = j;
+        // A Lingo lesson carries its picture book inside it.
+        else if (j?.book?.format === "book") book = j.book;
       } catch {
         /* not a book */
       }

@@ -814,9 +814,12 @@ export function systemPrompt(mode: ModeDef, opts: { soundEnabled: boolean; robot
 THE WORDS AND WHAT THEY MEAN (use the given meaning; never contradict it):
 ${Object.entries(LINGO_TERMS).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
 OUTPUT FORMAT: reply with ONLY a JSON object, no markdown fences:
-{"term": string, "title": string, "kidDefinition": string, "pages": [{"text": string, "scene": string} x5], "realExample": string, "check": [{"q": string, "options": [string, string, string], "answer": 0|1|2, "why": string} x3], "tryIt": string}
+{"term": string, "title": string, "kidDefinition": string, "hero": {"name": string, "look": string}, "style": string, "coverScene": string, "pages": [{"text": string, "scene": string} x5], "realExample": string, "check": [{"q": string, "options": [string, string, string], "answer": 0|1|2, "why": string} x3], "tryIt": string}
 - kidDefinition: the word in under 20 words a 9-year-old would say.
-- pages: five pages, each under 45 words, in which the hero DOES the thing the word means; page 4 shows what goes wrong without it (or when it goes wrong), page 5 lands the meaning in one clear line the child can repeat. "scene": the picture in under 15 words.
+- hero.look: ONE detailed visual description of the child's hero for an illustrator (35-50 words): body shape, colours, clothes or markings, face, one signature detail. Every picture reuses this exact description, so be specific and never contradict it.
+- style: one of "bright watercolor", "soft crayon", "cut-paper collage", "cheerful cartoon", "cozy gouache".
+- coverScene: one sentence for the cover picture: the hero in the story's main place, mid-action.
+- pages: five pages, each under 45 words, in which the hero DOES the thing the word means; page 4 shows what goes wrong without it (or when it goes wrong), page 5 lands the meaning in one clear line the child can repeat. "scene": one sentence for the illustrator — what the hero is doing, where, the mood; only things in that page's text; no words, signs or letters in the picture.
 - realExample: one sentence about where this shows up in real life (a homework helper checking notes, a photo app finding faces), no brands.
 - check: three multiple-choice questions, one right answer each, wrong answers plausible but clearly wrong; "why" explains in one line.
 - tryIt: one thing the child can do in this Studio to see the word in action (e.g. "In Agent Maker, watch the plan step: that's an agent.").`;
