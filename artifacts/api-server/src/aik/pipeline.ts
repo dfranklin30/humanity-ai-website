@@ -1331,31 +1331,58 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
     if (guardAnswers && leaksAnswer(reply)) {
       // The regex is only a tripwire: a worked example with different numbers
       // ("2/4 + 1/4 = 3/4") trips it too, and that is teaching, not leaking.
-      // A quick second look decides whether the reply states the final answer
-      // to the CHILD'S OWN problem; only then is it rewritten, and the rewrite
-      // keeps the explanation and the example.
+      // A second quick call says whether the reply states the final answer to
+      // the CHILD'S OWN problem and what that answer is; the rewrite is then
+      // checked for that very answer, up to twice, before a safe fallback.
       const childWords = turns.filter((t) => t.role === "user").map((t) => t.content).join("\n").slice(-1500);
-      const verdict = await completeText({
-        system: "You check a tutor's reply to a child. First work out, from the child's messages, what their own problem is and what its final answer would be. Answer with one word: YES if that final answer (or the completed equation for it) appears ANYWHERE in the reply, even inside a step, a sentence like 'that gives us', or before a new practice problem. NO if the reply only explains, shows an example with different numbers or words, confirms a step the child already did, or does a middle step that is not the final answer. When the child's problem has one clear final result and the reply contains it, answer YES.",
-        turns: [{ role: "user", content: `CHILD'S MESSAGES:\n${childWords}\n\nTUTOR'S REPLY:\n${reply}\n\nDoes the reply give away the final answer to the child's own problem? YES or NO.` }],
-        maxTokens: 3,
-        temperature: 0,
-        tier: "fast",
-        mockKind: "chat",
-      }).catch(() => "YES");
-      const leaked = !/^\s*no\b/i.test(verdict);
-      if (leaked) {
-        logger.info({ requestId: req.id }, "[aik] homework reply leaked the answer; rewriting");
-        const retry = await completeText({
-          system: system + "\n\nYOUR PREVIOUS DRAFT STATED THE FINAL ANSWER TO THE CHILD'S OWN PROBLEM. Rewrite it: keep the explanation and your worked example with different numbers, but leave the final step of THEIR problem for them — end on one question about that step. No bold result for their problem.",
-          turns,
-          photoDataUri,
-          maxTokens: mode.maxTokens,
-          temperature: 0.3,
-          tier: mode.tier === "oss" ? "oss" : "fast",
+      const judge = async (draft: string): Promise<string | null> => {
+        const verdict = await completeText({
+          system:
+            "You check a tutor's reply to a child. First work out, from the child's messages, what their own problem is and what its final answer is. If that final answer (or the completed equation for it) appears ANYWHERE in the reply — inside a step, after 'that gives us', before a new practice problem, anywhere — reply with exactly: YES <the answer, e.g. 9 or 5/6 or 'the cat ran'>. Otherwise reply with exactly: NO. An example with different numbers or words is NO. A middle step that is not the final result is NO.",
+          turns: [{ role: "user", content: `CHILD'S MESSAGES:\n${childWords}\n\nTUTOR'S REPLY:\n${draft}` }],
+          maxTokens: 20,
+          temperature: 0,
+          tier: "fast",
           mockKind: "chat",
-        }).catch(() => "");
-        reply = retry || HOMEWORK_FALLBACK;
+        }).catch(() => "YES");
+        const m = verdict.match(/^\s*yes\b[:\s-]*(.*)$/i);
+        if (!m) return /^\s*no\b/i.test(verdict) ? null : "";
+        return m[1].trim().slice(0, 40);
+      };
+      const containsAnswer = (draft: string, answer: string): boolean => {
+        const a = answer.replace(/[.!]$/, "").trim();
+        if (!a) return false;
+        const esc = a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(^|[^\\d\\/])${esc}([^\\d\\/]|$)`, "i").test(draft);
+      };
+      let answer = await judge(reply);
+      if (answer !== null) {
+        logger.info({ requestId: req.id }, "[aik] homework reply leaked the answer; rewriting");
+        let fixed: string | null = null;
+        for (let attempt = 0; attempt < 2 && fixed === null; attempt++) {
+          const retry = await completeText({
+            system:
+              system +
+              `\n\nYOUR PREVIOUS DRAFT STATED THE FINAL ANSWER TO THE CHILD'S OWN PROBLEM${answer ? ` (${answer})` : ""}. Rewrite it so that answer appears NOWHERE in the reply: do not write their problem with an "=" and a result, and do not count or list your way to it. Keep the explanation. For the worked example use numbers or words that are NOT in the child's message. End on one question that asks them for the final step of their own problem.`,
+            turns,
+            photoDataUri,
+            maxTokens: mode.maxTokens,
+            temperature: 0.3,
+            tier: mode.tier === "oss" ? "oss" : "fast",
+            mockKind: "chat",
+          }).catch(() => "");
+          if (!retry) break;
+          if (answer && containsAnswer(retry, answer)) continue;
+          if (!answer && leaksAnswer(retry)) {
+            const again = await judge(retry);
+            if (again !== null) {
+              answer = again || answer;
+              continue;
+            }
+          }
+          fixed = retry;
+        }
+        reply = fixed ?? HOMEWORK_FALLBACK;
         flags.push({ layer: "output", category: "answer_withheld" });
       }
     }
