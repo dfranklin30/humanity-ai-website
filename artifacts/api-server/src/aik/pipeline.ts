@@ -13,13 +13,14 @@ import * as store from "./store";
 import type { RequestRow, ArtifactRow, ClassRow } from "./store";
 import { getMode, validateInput, systemPrompt, chatSystemPrompt, userPrompt, isRedirect, extractHtml, extractJson, gameSummary, gameTitle, ROBOT_KIT_NAME, robotCoachPrompt, type ModeDef, type DeskTool, type DeskSubject, type RobotCoachRef, type RobotCoachStep } from "./modes";
 import { cleanSnapProgram, snapProgramText, verifySnapProgram, SNAP_SPRITES } from "./snap";
+import { checkQuestFacts, parseQuestDraft, questText, type QuestSheet } from "./quest";
 import { agentAnswerPrompt, agentPlanPrompt, agentText, cleanAgentSpec, cleanPlan, runTool, TOOL_TEXT, type AgentSpec, type AgentTurn } from "./agent";
 import { LINGO_TERMS } from "./modes";
 import { completeText, generateImage, generateMusic, ContentFilteredError, type ChatTurn } from "./ai";
 import { sendCareAlert } from "./mail";
 import { forgeGame, refineJson, type ForgeStep } from "./forge";
 import { stripArt, carryArt, type GameHero } from "./gameart";
-import { writeBookDraft, buildBook, bookTextOnly, type Book, type BookDraft } from "./book";
+import { writeBookDraft, buildBook, bookTextOnly, drawScreened, type Book, type BookDraft } from "./book";
 import { findLanguage, writeLanguageDraft, languageUserPrompt, languageTextOnly, langBlock, recordWords, spokenText, type LangBook, type LangDef, type LangDraft } from "./language";
 import { buildMovie, type Movie } from "./movie";
 import { autofixFlag, fixable, fixNote, rewriteOrder, safeTakeRule, softenRule, stripPIIFromValues, type Fix } from "./autofix";
@@ -707,7 +708,57 @@ async function finalize(req: RequestRow, mode: ModeDef, artifact: NewArtifact, f
     await runLingoBook(req, artifact, flags);
     return;
   }
+  if (mode.id === "quest") {
+    await runQuestExtras(req, artifact, flags);
+    return;
+  }
   await complete(req, artifact, flags);
+}
+
+function safeParseQuest(content: string): QuestSheet | null {
+  try {
+    const q = JSON.parse(content);
+    return q && Array.isArray(q.items) ? (q as QuestSheet) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Quest Helper: the fact check and the topic picture, with progress the child can watch. */
+async function runQuestExtras(req: RequestRow, artifact: NewArtifact, flags: Flag[]): Promise<void> {
+  const sheet = safeParseQuest(artifact.content);
+  if (!sheet) {
+    await complete(req, artifact, flags);
+    return;
+  }
+  const { report, settle } = progressReporter(req);
+  const steps: ForgeStep[] = [{ key: "write", label: "Writing the first draft", state: "done", detail: sheet.title }];
+  const t0 = Date.now();
+  const checkStep: ForgeStep = { key: "check", label: "A second helper reads every fact", state: "running" };
+  report([...steps, checkStep]);
+  const checked = await checkQuestFacts(sheet);
+  const sure = checked.sheet.items.filter((i) => i.verdict === "likely").length;
+  const shaky = checked.sheet.items.filter((i) => i.verdict === "double-check").length;
+  steps.push({
+    ...checkStep,
+    state: checked.sheet.checked ? "done" : "skipped",
+    detail: checked.sheet.checked ? [`${sure} look right`, shaky ? `${shaky} to double-check` : "", checked.fixes ? `${checked.fixes} fixed` : "", checked.dropped ? `${checked.dropped} dropped` : ""].filter(Boolean).join(" · ") : "the checker was unavailable; check every fact yourself",
+    ms: Date.now() - t0,
+  });
+  let out: QuestSheet = checked.sheet;
+  if (isImageConfigured() && out.pictureScene) {
+    const picStep: ForgeStep = { key: "picture", label: "Drawing the topic", state: "running" };
+    report([...steps, picStep]);
+    const t1 = Date.now();
+    const made = await drawScreened(`Bright, friendly educational illustration for a children's fact sheet about ${out.topic}. ${out.pictureScene}. Clean composition, no words, no letters, no people's faces.`, undefined, flags);
+    if (made.png) {
+      out = { ...out, image: await putMedia(req.id, "topic.png", Buffer.from(made.png, "base64"), "image/png") };
+      steps.push({ ...picStep, state: "done", ms: Date.now() - t1 });
+    } else steps.push({ ...picStep, state: made.blocked ? "failed" : "skipped", detail: made.message, ms: Date.now() - t1 });
+  }
+  await settle(steps);
+  const kidNote = checked.sheet.checked ? `${sure} of ${out.items.length} facts look right to a second helper${shaky ? `; ${shaky} ${shaky === 1 ? "is" : "are"} marked to double-check` : ""}${checked.fixes ? `; ${checked.fixes} ${checked.fixes === 1 ? "was" : "were"} fixed` : ""}. Now it's your turn to check them!` : "Check every fact in a book or a kid-safe site — the second helper couldn't read them this time.";
+  await complete(req, { ...artifact, content: JSON.stringify(out), summary: `${out.items.length} items to check`, approved: !out.image, kidNote }, flags);
 }
 
 type LingoContent = { title: string; kidDefinition: string; hero?: { name: string; look: string }; style?: string; coverScene?: string; pages: { text: string; scene?: string }[]; book?: Book; [k: string]: unknown };
@@ -1209,7 +1260,7 @@ const REFINABLE = new Set(["quest", "robot", "music"]);
 
 /** Enough of the shape for the model to return the same object, corrected. */
 const SCHEMA_HINTS: Record<string, string> = {
-  quest: '{"title": string, "items": [{"text": string, "checkMe": boolean, "sourceHint": string}], "nextIdea": string}',
+  quest: '{"title": string, "topic": string, "make": string, "intro": string, "items": [{"text": string, "why": string, "checkMe": true, "checked": false, "sourceHint": string, "answer"?: string}], "words": [{"word": string, "meaning": string}], "bigQuestion": string, "nextIdea": string, "pictureScene": string, "checked": false}',
   robot: '{"name": string, "job": string, "parts": [string], "safetyNote": string, "note": string, "mission": {"build": [{"do": string, "why": string, "check": string}], "code": [{"goal": string, "hints": [string, string, string], "blocks": [string]}], "test": [{"do": string, "expect": string}]}}',
   music: '{"title": string, "lyrics": string, "musicPrompt": string, "tip": string}',
 };
@@ -1230,7 +1281,7 @@ const CRITIQUE_FOCUS: Record<string, string> = {
     "The musicPrompt field, which is what a music model performs. It must name a genre, a tempo in words or BPM, the instruments, " +
     "and how the feeling moves from the verse to the chorus. Reject anything vague like 'a happy song'. " +
     "The lyrics must keep the child's own chant line exactly as they wrote it, and must be singable out loud at that tempo.",
-  quest: "Whether a child could actually carry out each step alone, and whether the checkable claims are genuinely checkable.",
+  quest: "Whether each fact is specific enough to be checked (a number, a name, a how), whether every sourceHint names a real, specific kid-safe article or book for THAT item, and whether a child could carry out the next idea alone.",
 };
 
 /** Parse the robot artifact and run its micro:bit code through the checker. */
@@ -1770,22 +1821,15 @@ async function buildArtifact(
   }
 
   if (modeId === "quest") {
-    const j = extractJson<{ title?: string; items?: { text?: string; sourceHint?: string; answer?: string }[]; nextIdea?: string }>(raw);
-    if (!j || !Array.isArray(j.items) || j.items.length < 3) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
-    // A quiz keeps its answers in a separate field so the studio can hide them
-    // (student sheet) or show them (answer key); the two used to be printed as one.
-    const items = j.items.slice(0, 8).map((i) => ({
-      text: stripLinks(String(i.text ?? "").slice(0, 240)),
-      checkMe: true,
-      checked: false,
-      sourceHint: stripLinks(String(i.sourceHint ?? "").slice(0, 120)),
-      ...(i.answer ? { answer: stripLinks(String(i.answer).slice(0, 160)) } : {}),
-    }));
-    const out = await screenOutputText(items.map((i) => [i.text, i.answer ?? ""].join(" ")).join("\n"));
+    const prevQuest = current ? safeParseQuest(current.content) : null;
+    const topic = input.kind === "create" ? input.values.topic : prevQuest?.topic ?? "";
+    const make = input.kind === "create" ? input.values.make : prevQuest?.make ?? "fact list";
+    const draft = parseQuestDraft(raw, topic || fallbackTitle, make || "fact list", fallbackTitle);
+    if (!draft) return { ok: false, retryable: true, blocked: false, message: KID_MESSAGES.failed, flags: [{ layer: "system", category: "bad_json" }] };
+    const out = await screenOutputText(questText(draft));
     if (!out.ok) return { ok: false, retryable: false, blocked: true, message: out.kidMessage, flags: out.flags };
-    const title = String(j.title ?? fallbackTitle).slice(0, 60);
-    const content = JSON.stringify({ title, items, nextIdea: stripLinks(String(j.nextIdea ?? "").slice(0, 200)) });
-    return { ok: true, artifact: { kind: "quest", title, content, mime: "application/json", summary: `${items.length} items to check`, approved: true } };
+    // A second model reads every fact cold; the picture and the verdicts are added in finalize → runQuestExtras.
+    return { ok: true, artifact: { kind: "quest", title: draft.title, content: JSON.stringify(draft), mime: "application/json", summary: `${draft.items.length} items to check`, approved: true } };
   }
 
   if (modeId === "robot") {
