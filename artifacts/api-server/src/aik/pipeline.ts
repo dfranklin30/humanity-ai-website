@@ -1254,6 +1254,8 @@ const ANSWER_LEAK = [
   /\*\*\s*[-\d][\d\s.,\/]*\s*\*\*/, // a bolded number or fraction
   /=\s*[-\d][\d.,\/]*\s*[.!]?\s*(\n|$)/m, // a line that ends on "= 7/8"
   /\b(so|therefore|that\s+means)\s+[^.?!]{0,40}\b(is|equals)\s+[-\d][\d.,\/]*\b/i,
+  /\b(that|this|which)\s+(gives|makes|leaves)\s+(us|you)?\s*[-\d][\d.,\/]*\b/i, // "that gives us 5/6"
+  /\b(we|you)\s+get\s+[-\d][\d.,\/]*\b/i,
 ];
 function leaksAnswer(reply: string): boolean {
   return ANSWER_LEAK.some((re) => re.test(reply));
@@ -1334,7 +1336,7 @@ async function runChatTurn(req: RequestRow, mode: ModeDef, message: string, flag
       // keeps the explanation and the example.
       const childWords = turns.filter((t) => t.role === "user").map((t) => t.content).join("\n").slice(-1500);
       const verdict = await completeText({
-        system: "You check a tutor's reply to a child. Answer with one word: YES if the reply states the final answer to the child's OWN problem (the one the child typed), NO if it only explains, shows an example with different numbers or words, confirms a step the child already did, or does a middle step. Answer NO when unsure whether it is the child's own problem.",
+        system: "You check a tutor's reply to a child. First work out, from the child's messages, what their own problem is and what its final answer would be. Answer with one word: YES if that final answer (or the completed equation for it) appears ANYWHERE in the reply, even inside a step, a sentence like 'that gives us', or before a new practice problem. NO if the reply only explains, shows an example with different numbers or words, confirms a step the child already did, or does a middle step that is not the final answer. When the child's problem has one clear final result and the reply contains it, answer YES.",
         turns: [{ role: "user", content: `CHILD'S MESSAGES:\n${childWords}\n\nTUTOR'S REPLY:\n${reply}\n\nDoes the reply give away the final answer to the child's own problem? YES or NO.` }],
         maxTokens: 3,
         temperature: 0,
