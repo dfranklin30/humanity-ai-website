@@ -1095,6 +1095,35 @@ export function cleanMission(v: unknown): Mission | null {
   return { build, code, test };
 }
 
+/**
+ * A block after a `forever` at the same depth never runs: forever never ends.
+ * Seen live ("forever … stop moving", then "play beep" after the loop — the
+ * beep the mission promised never sounded). Such blocks are moved inside the
+ * loop, after its last block, across code steps; a new hat ("when …") starts
+ * a fresh script and resets this. Returns how many lines moved.
+ */
+export function repairForever(mission: Mission): number {
+  let moved = 0;
+  let inside: number | null = null; // the indent of the open forever's body
+  for (const step of mission.code) {
+    step.blocks = step.blocks.map((line) => {
+      const indent = line.length - line.trimStart().length;
+      const text = line.trim();
+      if (/^when\b/i.test(text) && indent === 0) {
+        inside = null;
+        return line;
+      }
+      if (inside !== null && indent < inside) {
+        moved++;
+        return " ".repeat(inside) + text;
+      }
+      if (/^forever\b/i.test(text)) inside = indent + 2;
+      return line;
+    });
+  }
+  return moved;
+}
+
 /** The mission inside a robot artifact, or null for robots made before missions. */
 export function missionOf(content: string): Mission | null {
   try {
@@ -1232,6 +1261,7 @@ async function buildRobotMission(raw: string, setup: { kit: store.RobotKit }, fa
   const j = extractJson<{ name?: string; job?: string; parts?: string[]; safetyNote?: string; note?: string; mission?: unknown }>(raw);
   const mission = cleanMission(j?.mission);
   if (!j || !mission || !Array.isArray(j.parts)) return bad;
+  const moved = repairForever(mission);
   const parts = j.parts.slice(0, 8).map((x) => str(x, 80)).filter(Boolean);
   const note = str(j.note, 200);
   const safetyNote = str(j.safetyNote || "Batteries only. Ask a grown-up before using tools.", 240);
@@ -1252,7 +1282,7 @@ async function buildRobotMission(raw: string, setup: { kit: store.RobotKit }, fa
     spike: { kit: ROBOT_KIT_NAME[setup.kit], parts, blocks, note },
     mission,
   });
-  return { ok: true, artifact: { kind: "robot", title, content, mime: "application/json", summary: str(j.job, 120), approved: true } };
+  return { ok: true, artifact: { kind: "robot", title, content, mime: "application/json", summary: str(j.job, 120), approved: true, ...(moved ? { kidNote: `(The helper moved ${moved} block${moved === 1 ? "" : "s"} inside the forever loop so ${moved === 1 ? "it runs" : "they run"}.)` } : {}) } };
 }
 
 /** Studios whose JSON output gets the critique-and-polish pass. */

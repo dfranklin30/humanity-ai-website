@@ -100,8 +100,18 @@ export function Spinner({ label }: { label?: string }) {
  * allow-popups, allow-top-navigation or allow-forms here.
  * ------------------------------------------------------------------ */
 
+/** The game's canvas size, read from its code, so the frame can take the canvas's own shape. */
+function guessCanvasAspect(html: string): number | null {
+  const w = html.match(/canvas\.width\s*=\s*(\d{2,4})/)?.[1] ?? html.match(/<canvas[^>]*\bwidth\s*=\s*["']?(\d{2,4})/i)?.[1];
+  const h = html.match(/canvas\.height\s*=\s*(\d{2,4})/)?.[1] ?? html.match(/<canvas[^>]*\bheight\s*=\s*["']?(\d{2,4})/i)?.[1];
+  if (!w || !h) return null;
+  const a = Number(w) / Number(h);
+  return Number.isFinite(a) && a > 0.5 && a < 3 ? a : null;
+}
+
 export function GameFrame({ html, title, tall, controls }: { html: string; title: string; tall?: boolean; controls?: boolean }) {
   const doc = useMemo(() => (controls ? withGameControls(html) : html), [html, controls]);
+  const aspect = useMemo(() => guessCanvasAspect(html), [html]);
   return (
     <iframe
       title={title}
@@ -110,10 +120,13 @@ export function GameFrame({ html, title, tall, controls }: { html: string; title
       // Joysticks and gamepads: the controls script reads them inside the frame.
       allow="gamepad"
       srcDoc={doc}
-      // The frame has to fit the card it lives in. A 900x560 canvas inside a
-      // ~570px column clipped the right-hand side and pushed "Play Again" below
-      // the fold, so a finished game looked broken before anyone pressed a key.
-      className={cx("block w-full max-w-full rounded-2xl bg-slate-900 ring-4 ring-violet-200", tall ? "h-[min(520px,70vh)]" : "h-[min(440px,60vh)]")}
+      // The frame takes the shape of the game's own canvas (plus a little for a
+      // title line or a button), capped by the viewport, so the canvas fills it
+      // instead of sitting in the top half above a black band. A 900x560 canvas
+      // inside a ~570px column used to clip on the right and push "Play Again"
+      // below the fold; the fit CSS injected by the server scales it down.
+      className={cx("block w-full max-w-full rounded-2xl bg-slate-900 ring-4 ring-violet-200", tall ? "max-h-[72vh]" : "max-h-[60vh]")}
+      style={aspect ? { aspectRatio: `${aspect} / 1.08`, minHeight: 280 } : { height: tall ? "min(520px, 70vh)" : "min(440px, 60vh)" }}
     />
   );
 }

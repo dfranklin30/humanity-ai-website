@@ -92,7 +92,13 @@ function makeCanvasStub(state: { drawCalls: number }) {
  * Unknown elements and methods resolve to harmless stubs rather than throwing,
  * so the report reflects the game's own mistakes instead of gaps in the stub.
  */
+type Handler = (ev: any) => void;
+
 function makeDom(state: { drawCalls: number; listeners: string[]; loopCalls: number; canvasSize: [number, number] | null }) {
+  // Every element, window and document keep their handlers, so the harness can
+  // press Play, tap the canvas and press a key the way a child would before it
+  // decides that "nothing animates".
+  const handlers: { on: string; fn: Handler; el: any }[] = [];
   const makeEl = (tag: string): any => {
     const el: any = {
       tagName: String(tag).toUpperCase(),
@@ -106,11 +112,17 @@ function makeDom(state: { drawCalls: number; listeners: string[]; loopCalls: num
       appendChild: (c: any) => (el.children.push(c), c),
       removeChild: () => {},
       insertBefore: (c: any) => (el.children.push(c), c),
-      addEventListener: (t: string) => state.listeners.push(`${String(tag).toLowerCase()}:${t}`),
-      removeEventListener: () => {},
+      addEventListener: (t: string, fn: Handler) => {
+        state.listeners.push(`${String(tag).toLowerCase()}:${t}`);
+        if (typeof fn === "function") handlers.push({ on: t, fn, el });
+      },
+      removeEventListener: (t: string, fn: Handler) => {
+        const i = handlers.findIndex((h) => h.on === t && h.fn === fn && h.el === el);
+        if (i >= 0) handlers.splice(i, 1);
+      },
       focus: () => {},
       blur: () => {},
-      click: () => {},
+      click: () => fire("click", el),
       remove: () => {},
       getBoundingClientRect: () => ({ left: 0, top: 0, right: 640, bottom: 400, width: 640, height: 400, x: 0, y: 0 }),
       querySelector: (sel: string) => makeEl(sel && sel.includes("canvas") ? "canvas" : "div"),
@@ -152,8 +164,14 @@ function makeDom(state: { drawCalls: number; listeners: string[]; loopCalls: num
     getElementById: () => makeEl("div"),
     querySelector: (s: string) => makeEl(s.includes("canvas") ? "canvas" : "div"),
     querySelectorAll: () => [],
-    addEventListener: (t: string) => state.listeners.push(`document:${t}`),
-    removeEventListener: () => {},
+    addEventListener: (t: string, fn: Handler) => {
+      state.listeners.push(`document:${t}`);
+      if (typeof fn === "function") handlers.push({ on: t, fn, el: null });
+    },
+    removeEventListener: (t: string, fn: Handler) => {
+      const i = handlers.findIndex((h) => h.on === t && h.fn === fn && h.el === null);
+      if (i >= 0) handlers.splice(i, 1);
+    },
     readyState: "complete",
   };
 
@@ -162,8 +180,14 @@ function makeDom(state: { drawCalls: number; listeners: string[]; loopCalls: num
     innerWidth: 800,
     innerHeight: 600,
     devicePixelRatio: 1,
-    addEventListener: (t: string) => state.listeners.push(`window:${t}`),
-    removeEventListener: () => {},
+    addEventListener: (t: string, fn: Handler) => {
+      state.listeners.push(`window:${t}`);
+      if (typeof fn === "function") handlers.push({ on: t, fn, el: null });
+    },
+    removeEventListener: (t: string, fn: Handler) => {
+      const i = handlers.findIndex((h) => h.on === t && h.fn === fn && h.el === null);
+      if (i >= 0) handlers.splice(i, 1);
+    },
     // The loop runs a bounded number of frames, then stops. Long enough to
     // surface an exception inside the loop; short enough to always return.
     requestAnimationFrame: (fn: (t: number) => void) => {
@@ -214,7 +238,58 @@ function makeDom(state: { drawCalls: number; listeners: string[]; loopCalls: num
   function queueTick(fn: () => void) {
     if (queue.length < 200) queue.push(fn);
   }
-  return { win, doc, queue };
+  /** Fires one event type on every handler registered for it (optionally only on one element). Handler errors are returned, not thrown. */
+  function fire(type: string, only?: any): unknown[] {
+    const errors: unknown[] = [];
+    const ev: any = {
+      type,
+      key: type.startsWith("key") ? "ArrowRight" : undefined,
+      code: type.startsWith("key") ? "ArrowRight" : undefined,
+      keyCode: type.startsWith("key") ? 39 : undefined,
+      which: type.startsWith("key") ? 39 : undefined,
+      clientX: 320,
+      clientY: 200,
+      offsetX: 320,
+      offsetY: 200,
+      pageX: 320,
+      pageY: 200,
+      button: 0,
+      buttons: 1,
+      touches: [{ clientX: 320, clientY: 200, pageX: 320, pageY: 200, identifier: 1 }],
+      changedTouches: [{ clientX: 320, clientY: 200, pageX: 320, pageY: 200, identifier: 1 }],
+      preventDefault: () => {},
+      stopPropagation: () => {},
+      target: only ?? doc.body,
+      currentTarget: only ?? doc.body,
+    };
+    for (const h of [...handlers]) {
+      if (h.on !== type) continue;
+      if (only && h.el !== only) continue;
+      try {
+        h.fn(ev);
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    return errors;
+  }
+  // The harness also presses the keys a game listens for by name.
+  function fireKey(key: string): unknown[] {
+    const errors: unknown[] = [];
+    for (const t of ["keydown", "keyup"]) {
+      const ev: any = { type: t, key, code: key === " " ? "Space" : key, keyCode: key === " " ? 32 : key === "Enter" ? 13 : 39, which: key === " " ? 32 : key === "Enter" ? 13 : 39, preventDefault: () => {}, stopPropagation: () => {}, repeat: false };
+      for (const h of [...handlers]) {
+        if (h.on !== t) continue;
+        try {
+          h.fn(ev);
+        } catch (err) {
+          errors.push(err);
+        }
+      }
+    }
+    return errors;
+  }
+  return { win, doc, queue, fire, fireKey, handlers };
 }
 
 /** Errors thrown inside the game, not by the harness. */
@@ -239,7 +314,7 @@ export function verifyGameHtml(html: string): VerifyReport {
     return { ok: false, issues, observed: { drawCalls: 0, hasLoop: false, listeners: [], canvasSize: null, scriptChars: 0 } };
   }
 
-  const { win, doc, queue } = makeDom(state);
+  const { win, doc, queue, fire, fireKey } = makeDom(state);
   const sandbox: any = win;
   sandbox.document = doc;
 
@@ -262,15 +337,37 @@ export function verifyGameHtml(html: string): VerifyReport {
 
   // 3. Does it survive a few frames?
   let ticks = 0;
-  while (queue.length && ticks < 200) {
-    const fn = queue.shift()!;
-    ticks++;
-    try {
-      fn();
-    } catch (err) {
-      issues.push({ kind: "runtime", detail: `The game threw while running: ${describeError(err)}` });
-      break;
+  const drain = (): boolean => {
+    while (queue.length && ticks < 400) {
+      const fn = queue.shift()!;
+      ticks++;
+      try {
+        fn();
+      } catch (err) {
+        issues.push({ kind: "runtime", detail: `The game threw while running: ${describeError(err)}` });
+        return false;
+      }
     }
+    return true;
+  };
+  let alive = drain();
+
+  // 3b. A game that waits on a title screen is not a broken game. Do what a
+  // child does: press Play (every click handler), tap the canvas, press the
+  // arrow keys, Space and Enter — then give it frames again before judging.
+  if (alive && (state.loopCalls === 0 || state.drawCalls === 0)) {
+    const errors: unknown[] = [];
+    for (const t of ["click", "pointerdown", "mousedown", "touchstart"]) errors.push(...fire(t));
+    for (const k of ["ArrowRight", " ", "Enter"]) errors.push(...fireKey(k));
+    for (const t of ["pointerup", "mouseup", "touchend"]) fire(t);
+    if (errors.length) issues.push({ kind: "runtime", detail: `The game threw when the player pressed Play or a key: ${describeError(errors[0])}` });
+    alive = errors.length === 0 && drain();
+  }
+  // 3c. And a game that is running should survive the player doing things mid-game.
+  if (alive && state.loopCalls > 0) {
+    const errors = [...fireKey("ArrowLeft"), ...fire("pointerdown"), ...fire("pointermove"), ...fire("pointerup")];
+    if (errors.length) issues.push({ kind: "runtime", detail: `The game threw when the player moved: ${describeError(errors[0])}` });
+    else drain();
   }
 
   // 4. Did it behave like a game?
