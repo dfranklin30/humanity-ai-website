@@ -79,6 +79,7 @@ const TIPS: Record<string, string> = {
   snap_compare: "Compares two numbers and answers true or false.",
   snap_math: "Does the maths and gives the answer. mod is the remainder.",
   snap_random: "Picks a surprise number between the two.",
+  snap_join: "Glues two things into one piece of text: join “Score: ” and score says Score: 5.",
   snap_logic: "and: both must be true. or: at least one must be true.",
   snap_not: "Flips true to false and false to true.",
   snap_var_get: "The value stored in this variable right now.",
@@ -161,6 +162,7 @@ export function defineSnapBlocks(B: Blockly, gen: JavascriptGenerator, Order: ty
     { type: "snap_compare", message0: "%1 %2 %3", args0: [num("A"), dd("OP", [["<", "<"], [">", ">"], ["=", "="]]), num("B")], output: "Boolean", style: "operators_blocks", inputsInline: true },
     { type: "snap_math", message0: "%1 %2 %3", args0: [num("A"), dd("OP", [["+", "+"], ["-", "-"], ["×", "*"], ["÷", "/"], ["mod", "mod"]]), num("B")], output: "Number", style: "operators_blocks", inputsInline: true },
     { type: "snap_random", message0: "pick random %1 to %2", args0: [num("LO"), num("HI")], output: "Number", style: "operators_blocks", inputsInline: true },
+    { type: "snap_join", message0: "join %1 %2", args0: [num("A"), num("B")], output: "String", style: "operators_blocks", inputsInline: true },
     { type: "snap_logic", message0: "%1 %2 %3", args0: [bool("A"), dd("OP", [["and", "and"], ["or", "or"]]), bool("B")], output: "Boolean", style: "operators_blocks", inputsInline: true },
     { type: "snap_not", message0: "not %1", args0: [bool("A")], output: "Boolean", style: "operators_blocks" },
     // ---- Variables (ours, so the stage can show them) -------------------
@@ -244,6 +246,7 @@ export function defineSnapBlocks(B: Blockly, gen: JavascriptGenerator, Order: ty
   };
   gen.forBlock.snap_math = (b) => [`S.math(${gen.quote_(b.getFieldValue("OP"))}, ${v(b, "A")}, ${v(b, "B")})`, Order.FUNCTION_CALL];
   gen.forBlock.snap_random = (b) => [`S.random(${v(b, "LO", "1")}, ${v(b, "HI", "10")})`, Order.FUNCTION_CALL];
+  gen.forBlock.snap_join = (b) => [`S.join(${v(b, "A", '""')}, ${v(b, "B", '""')})`, Order.FUNCTION_CALL];
   gen.forBlock.snap_logic = (b) => [b.getFieldValue("OP") === "and" ? `(${c(b, "A")} && ${c(b, "B")})` : `(${c(b, "A")} || ${c(b, "B")})`, Order.ATOMIC];
   gen.forBlock.snap_not = (b) => [`!(${c(b, "A")})`, Order.LOGICAL_NOT];
   gen.forBlock.snap_var_get = (b) => [`S.v(${varName(b)})`, Order.FUNCTION_CALL];
@@ -323,6 +326,7 @@ export const TOOLBOX = {
       contents: [
         block("snap_math", { A: shadowNum(1), B: shadowNum(1) }),
         block("snap_random", { LO: shadowNum(1), HI: shadowNum(10) }),
+        block("snap_join", { A: shadowText("apple "), B: shadowText("banana") }),
         block("snap_compare", { A: shadowNum(1), B: shadowNum(10) }),
         block("snap_logic"),
         block("snap_not"),
@@ -374,31 +378,43 @@ function varId(vars: Vars, name: string): string {
   return vars.get(key)!;
 }
 
+/** The reporter block for a value object (a reader, a random pick, a variable, maths, a join), or undefined for a plain number or string. */
+function valueBlock(v: unknown, vars: Vars): State | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Exclude<SnapValue, number | string>;
+  switch (o.v) {
+    case "reader":
+      return { type: "snap_reader", fields: { WHAT: o.what } };
+    case "random":
+      return { type: "snap_random", inputs: { LO: valueState(o.lo, vars, 1), HI: valueState(o.hi, vars, 10) } };
+    case "var":
+      return { type: "snap_var_get", fields: { VAR: { id: varId(vars, o.name) } } };
+    case "math":
+      return { type: "snap_math", fields: { OP: o.op }, inputs: { A: valueState(o.a, vars), B: valueState(o.b, vars) } };
+    case "join":
+      return { type: "snap_join", inputs: { A: textState(o.a, vars), B: textState(o.b, vars) } };
+    default:
+      return undefined;
+  }
+}
+
 function valueState(v: unknown, vars: Vars, fallback = 0): State {
   if (typeof v === "number") return { shadow: { type: "math_number", fields: { NUM: v } } };
   if (typeof v === "string") {
     const n = Number(v);
     return v.trim() !== "" && Number.isFinite(n) ? { shadow: { type: "math_number", fields: { NUM: n } } } : { shadow: { type: "text", fields: { TEXT: v } } };
   }
-  if (!v || typeof v !== "object") return { shadow: { type: "math_number", fields: { NUM: fallback } } };
-  const o = v as Exclude<SnapValue, number | string>;
   const shadow = { type: "math_number", fields: { NUM: fallback } };
-  switch (o.v) {
-    case "reader":
-      return { shadow, block: { type: "snap_reader", fields: { WHAT: o.what } } };
-    case "random":
-      return { shadow, block: { type: "snap_random", inputs: { LO: valueState(o.lo, vars, 1), HI: valueState(o.hi, vars, 10) } } };
-    case "var":
-      return { shadow, block: { type: "snap_var_get", fields: { VAR: { id: varId(vars, o.name) } } } };
-    case "math":
-      return { shadow, block: { type: "snap_math", fields: { OP: o.op }, inputs: { A: valueState(o.a, vars), B: valueState(o.b, vars) } } };
-    default:
-      return { shadow };
-  }
+  const block = valueBlock(v, vars);
+  return block ? { shadow, block } : { shadow };
 }
 
-function textState(v: unknown): State {
-  return { shadow: { type: "text", fields: { TEXT: String(v ?? "Hello!") } } };
+/** A text slot (say, think, join): a string stays text; a value object (a variable, a join) sits over an empty text shadow. */
+function textState(v: unknown, vars: Vars): State {
+  if (typeof v === "number") return { shadow: { type: "text", fields: { TEXT: String(v) } } };
+  if (typeof v === "string") return { shadow: { type: "text", fields: { TEXT: v } } };
+  const block = valueBlock(v, vars);
+  return block ? { shadow: { type: "text", fields: { TEXT: "" } }, block } : { shadow: { type: "text", fields: { TEXT: "Hello!" } } };
 }
 
 function condState(c: unknown, vars: Vars): State | undefined {
@@ -471,8 +487,8 @@ function blockState(b: SnapBlock, vars: Vars): State | undefined {
     case "say":
     case "think":
       return Number(b.secs) > 0
-        ? { type: "snap_say_for", fields: { KIND: b.b }, inputs: { TEXT: textState(b.text), SECS: valueState(b.secs, vars, 2) } }
-        : { type: "snap_say", fields: { KIND: b.b }, inputs: { TEXT: textState(b.text) } };
+        ? { type: "snap_say_for", fields: { KIND: b.b }, inputs: { TEXT: textState(b.text, vars), SECS: valueState(b.secs, vars, 2) } }
+        : { type: "snap_say", fields: { KIND: b.b }, inputs: { TEXT: textState(b.text, vars) } };
     case "costume":
       return { type: "snap_costume", fields: { EMOJI: (SNAP_SPRITES as readonly string[]).includes(String(b.emoji)) ? String(b.emoji) : "🐱" } };
     case "size_change":
@@ -567,6 +583,8 @@ function readValue(b: BlocklyNS.Block | null, fallback: SnapValue = 0): SnapValu
       return { v: "var", name: fieldVarName(b) };
     case "snap_math":
       return { v: "math", op: b.getFieldValue("OP"), a: readValue(b.getInputTargetBlock("A")), b: readValue(b.getInputTargetBlock("B")) };
+    case "snap_join":
+      return { v: "join", a: readValue(b.getInputTargetBlock("A"), ""), b: readValue(b.getInputTargetBlock("B"), "") };
     default:
       return fallback;
   }
@@ -628,9 +646,9 @@ function readBlock(b: BlocklyNS.Block): SnapBlock | null {
     case "snap_set_xy":
       return { b: b.getFieldValue("AXIS") === "y" ? "set_y" : "set_x", n: val("N") };
     case "snap_say_for":
-      return { b: b.getFieldValue("KIND") === "think" ? "think" : "say", text: String(val("TEXT", "Hello!")), secs: val("SECS", 2) };
+      return { b: b.getFieldValue("KIND") === "think" ? "think" : "say", text: val("TEXT", "Hello!"), secs: val("SECS", 2) };
     case "snap_say":
-      return { b: b.getFieldValue("KIND") === "think" ? "think" : "say", text: String(val("TEXT", "Hello!")), secs: 0 };
+      return { b: b.getFieldValue("KIND") === "think" ? "think" : "say", text: val("TEXT", "Hello!"), secs: 0 };
     case "snap_costume":
       return { b: "costume", emoji: b.getFieldValue("EMOJI") };
     case "snap_size_change":

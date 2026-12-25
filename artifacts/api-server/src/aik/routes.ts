@@ -27,6 +27,7 @@ import { filesOf, representation, kindName, suggestValues, generateIdeas, runHer
 import { listVoices, findVoice } from "./voices";
 import { KID_MESSAGES, contentSafetyImage, screenInput } from "./safety";
 import { cleanSnapProgram, snapProgramText } from "./snap";
+import { snapToSb3 } from "./sb3";
 import { rewriteOrder } from "./autofix";
 import { getMedia, referencedNames } from "./media";
 import { bookNarrationText, type Book } from "./book";
@@ -2601,6 +2602,30 @@ export function registerAikRoutes(app: Express): void {
       res.setHeader("Content-Disposition", `inline; filename="${safeName}.txt"`);
       res.setHeader("Cache-Control", "private, no-store");
       res.end(representation(a, 20_000));
+    }),
+  );
+
+  /* A Code Blocks program as a real Scratch 3 project, to open in the Scratch editor (File → Load from your computer). */
+  app.get(
+    `${base}/artifacts/:aid/scratch.sb3`,
+    wrap(async (req, res) => {
+      const a = await artifactAccess(req, res);
+      if (!a) return;
+      if (a.kind !== "blocks") return void res.status(404).json({ error: "Only a Code Blocks program can open in Scratch." });
+      let raw: unknown = null;
+      try {
+        raw = JSON.parse(a.content);
+      } catch {
+        raw = null;
+      }
+      const p = cleanSnapProgram(raw, a.title);
+      if (!p) return void res.status(422).json({ error: "This program could not be read." });
+      const safeName = a.title.replace(/[^a-z0-9 _-]/gi, "").trim().slice(0, 60) || "my-program";
+      await store.audit(a.class_id, req.session.aikFacilitator ? "facilitator" : "child", req.session.aikFacilitator?.id ?? req.session.aikChild?.id ?? null, "artifact_exported", { artifactId: a.id, kind: a.kind, file: `${safeName}.sb3` }).catch(() => {});
+      res.setHeader("Content-Type", "application/x.scratch.sb3");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName}.sb3"`);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.end(snapToSb3(p));
     }),
   );
 

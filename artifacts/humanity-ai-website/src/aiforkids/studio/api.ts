@@ -120,6 +120,8 @@ export const bookPdfUrl = (artifactId: number) => `/api/aik/artifacts/${artifact
 /** One file to keep, for any kind of piece. */
 export const exportUrl = (artifactId: number) => `/api/aik/artifacts/${artifactId}/export`;
 export const wordsUrl = (artifactId: number) => `/api/aik/artifacts/${artifactId}/words.txt`;
+/** A Code Blocks program as a Scratch 3 project file (.sb3), for the Scratch editor's "Load from your computer". */
+export const scratchUrl = (artifactId: number) => `/api/aik/artifacts/${artifactId}/scratch.sb3`;
 export const childExportZipUrl = "/api/aik/child/export.zip";
 export const hubExportZipUrl = "/api/aik/hub/export.zip";
 

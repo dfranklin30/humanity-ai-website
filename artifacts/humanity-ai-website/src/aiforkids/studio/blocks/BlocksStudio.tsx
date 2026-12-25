@@ -25,8 +25,9 @@ import { cx } from "../../components/ui";
 import { BigButton, Notice } from "../components";
 import type { Blockly, Workspace } from "./defs";
 import { askHelper, setProgramReader, type LabSaver } from "./programContext";
-import { passesCheck, SNAP_BACKDROPS, SNAP_SPRITES, parseSnapProgram, snapProgramLines, type SnapBackdrop, type SnapProgram } from "./snap";
+import { listensFor, passesCheck, SNAP_BACKDROPS, SNAP_SPRITES, parseSnapProgram, snapProgramLines, type SnapBackdrop, type SnapProgram } from "./snap";
 import { STAGE_H, STAGE_W, Stage } from "./stage";
+import { scratchUrl } from "../api";
 
 type Mods = { B: Blockly; gen: import("blockly/javascript").JavascriptGenerator; defs: typeof import("./defs") };
 let modsPromise: Promise<Mods> | null = null;
@@ -88,7 +89,7 @@ const BACKDROP_LABEL: Record<SnapBackdrop, string> = { plain: "⬜ Plain", grass
 export function BlocksStudio({ artifactId, content, title, interactive, compact, save }: { artifactId: number; content: string; title: string; interactive: boolean; compact?: boolean; save?: LabSaver }) {
   const program = parseSnapProgram(content);
   if (!program) return <Notice>This program didn't load. Try making it again!</Notice>;
-  if (compact || !interactive) return <StagePlayer program={program} title={title} />;
+  if (compact || !interactive) return <StagePlayer artifactId={artifactId} program={program} title={title} />;
   return <Editor artifactId={artifactId} program={program} title={title} save={save} />;
 }
 
@@ -96,7 +97,59 @@ export function BlocksStudio({ artifactId, content, title, interactive, compact,
  * The stage with its buttons (shared by both views)
  * ------------------------------------------------------------------ */
 
-function StageBox({ stageRef, sprite, backdrop, running, onGo, onStop, onReset, small, slow, onSlow }: { stageRef: React.MutableRefObject<Stage | null>; sprite: string; backdrop: SnapBackdrop; running: boolean; onGo: () => void; onStop: () => void; onReset: () => void; small?: boolean; slow?: boolean; onSlow?: (v: boolean) => void }) {
+type Listens = { keys: string[]; click: boolean };
+
+const KEY_PAD_LABEL: Record<string, string> = { up: "▲", down: "▼", left: "◀", right: "▶", space: "space", a: "A", s: "S", d: "D", w: "W" };
+
+/**
+ * On-screen keys for the keys the program listens for, so a program that says
+ * "use the arrow keys" also works on a tablet or a touch screen. Holding a
+ * button holds the key (for "key pressed?" inside a loop); each press also
+ * fires the "when key pressed" scripts, like the real key would.
+ */
+function KeyPad({ stageRef, listens }: { stageRef: React.MutableRefObject<Stage | null>; listens: Listens }) {
+  if (!listens.keys.length && !listens.click) return null;
+  const hold = (k: string) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      stageRef.current?.pressKey(k);
+    },
+    onPointerUp: () => stageRef.current?.releaseKey(k),
+    onPointerCancel: () => stageRef.current?.releaseKey(k),
+    onLostPointerCapture: () => stageRef.current?.releaseKey(k),
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  });
+  const key = (k: string, extra = "") => (
+    <button key={k} type="button" {...hold(k)} className={cx("select-none rounded-xl bg-white text-base font-black text-slate-800 shadow-sm ring-2 ring-slate-300 active:bg-sky-100 active:ring-sky-400", k === "space" ? "px-5 py-2" : "h-11 w-11", extra)} style={{ touchAction: "none" }} aria-label={`${KEY_PAD_LABEL[k] ?? k} key`} data-testid={`pad-${k}`}>
+      {KEY_PAD_LABEL[k] ?? k}
+    </button>
+  );
+  const arrows = ["up", "down", "left", "right"].filter((k) => listens.keys.includes(k));
+  const letters = listens.keys.filter((k) => !["up", "down", "left", "right", "space"].includes(k));
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200" data-testid="blocks-keypad">
+      <span className="text-[11px] font-bold text-slate-500">Touch keys:</span>
+      {arrows.length > 0 && (
+        <div className="grid grid-cols-3 gap-1" style={{ gridTemplateAreas: '". up ." "left down right"' }}>
+          {arrows.includes("up") ? key("up", "[grid-area:up]") : <span />}
+          {arrows.includes("left") ? key("left", "[grid-area:left]") : <span />}
+          {arrows.includes("down") ? key("down", "[grid-area:down]") : <span />}
+          {arrows.includes("right") ? key("right", "[grid-area:right]") : <span />}
+        </div>
+      )}
+      {letters.map((k) => key(k))}
+      {listens.keys.includes("space") && key("space")}
+      {listens.click && (
+        <button type="button" onClick={() => stageRef.current?.clickSprite()} className="rounded-xl bg-white px-3 py-2 text-sm font-black text-violet-800 shadow-sm ring-2 ring-violet-300 active:bg-violet-100" data-testid="pad-click">
+          👆 Tap the sprite
+        </button>
+      )}
+    </div>
+  );
+}
+
+function StageBox({ stageRef, sprite, backdrop, running, onGo, onStop, onReset, small, slow, onSlow, listens }: { stageRef: React.MutableRefObject<Stage | null>; sprite: string; backdrop: SnapBackdrop; running: boolean; onGo: () => void; onStop: () => void; onReset: () => void; small?: boolean; slow?: boolean; onSlow?: (v: boolean) => void; listens?: Listens }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [readout, setReadout] = useState({ x: 0, y: 0, dir: 90, size: 100 });
   useEffect(() => {
@@ -157,6 +210,58 @@ function StageBox({ stageRef, sprite, backdrop, running, onGo, onStop, onReset, 
         <span className="text-slate-400">· click the stage so it hears your keys</span>
         {running && <span className="ml-auto text-emerald-700">▶ running</span>}
       </div>
+      {listens && <KeyPad stageRef={stageRef} listens={listens} />}
+    </div>
+  );
+}
+
+/**
+ * The program as a real Scratch 3 project: downloads the .sb3, then shows the
+ * two steps to open it in the Scratch editor (scratch.mit.edu asks for no
+ * account to load a file; the Scratch app works too).
+ */
+function ScratchButton({ artifactId, title, beforeDownload }: { artifactId: number; title: string; beforeDownload?: () => Promise<unknown> }) {
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const file = `${(title || "program").replace(/[^a-z0-9 _-]/gi, "").trim().slice(0, 60) || "my-program"}.sb3`;
+  async function download() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await beforeDownload?.();
+    } catch {
+      /* the server copy may be a moment old; the download still works */
+    }
+    const a = document.createElement("a");
+    a.href = scratchUrl(artifactId);
+    a.download = file;
+    a.click();
+    setBusy(false);
+    setShown(true);
+  }
+  return (
+    <div className="space-y-2">
+      <button type="button" onClick={() => void download()} disabled={busy} className="rounded-full bg-amber-400 px-4 py-1.5 text-sm font-extrabold text-amber-950 shadow-sm ring-2 ring-amber-500/40 hover:bg-amber-300 disabled:opacity-60" data-testid="open-in-scratch">
+        🐱 Open in Scratch
+      </button>
+      {shown && (
+        <div className="rounded-2xl bg-amber-50 px-3 py-2 text-sm text-amber-950 ring-1 ring-amber-200" data-testid="scratch-steps">
+          <p className="font-bold">Your program is saved as <code className="rounded bg-white px-1">{file}</code>. Now:</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+            <li>
+              Open the{" "}
+              <a href="https://scratch.mit.edu/projects/editor/" target="_blank" rel="noopener noreferrer" className="font-bold text-violet-800 underline underline-offset-2">
+                Scratch editor ↗
+              </a>{" "}
+              (or the Scratch app).
+            </li>
+            <li>
+              Click <b>File → Load from your computer</b> and pick <b>{file}</b>.
+            </li>
+          </ol>
+          <p className="mt-1 text-xs text-amber-900">Same blocks, same colours. Keep building there, or come back here anytime.</p>
+        </div>
+      )}
     </div>
   );
 }
@@ -165,8 +270,9 @@ function StageBox({ stageRef, sprite, backdrop, running, onGo, onStop, onReset, 
  * Hub / classmate view: stage only
  * ------------------------------------------------------------------ */
 
-function StagePlayer({ program, title }: { program: SnapProgram; title: string }) {
+function StagePlayer({ artifactId, program, title }: { artifactId: number; program: SnapProgram; title: string }) {
   const stageRef = useRef<Stage | null>(null);
+  const listens = listensFor(program.scripts);
   const [running, setRunning] = useState(false);
   const [ready, setReady] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -211,6 +317,7 @@ function StagePlayer({ program, title }: { program: SnapProgram; title: string }
         backdrop={program.backdrop}
         running={running}
         small
+        listens={listens}
         onGo={() => {
           stageRef.current?.reset(program.sprite, program.backdrop);
           stageRef.current?.start();
@@ -223,6 +330,7 @@ function StagePlayer({ program, title }: { program: SnapProgram; title: string }
         <summary className="cursor-pointer font-bold text-slate-700">The blocks ({snapProgramLines(program).filter(Boolean).length} lines)</summary>
         <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-slate-700">{snapProgramLines(program).join("\n")}</pre>
       </details>
+      <ScratchButton artifactId={artifactId} title={program.title || title} />
     </div>
   );
 }
@@ -275,6 +383,7 @@ function Editor({ artifactId, program, title, save }: { artifactId: number; prog
   const [hintOpen, setHintOpen] = useState(false);
   const [burst, setBurst] = useState(0);
   const [selected, setSelected] = useState<{ id: string; text: string } | null>(null);
+  const [listens, setListens] = useState<Listens>(() => listensFor(program.scripts));
   const spriteRef = useRef(sprite);
   const backdropRef = useRef(backdrop);
   const passedRef = useRef(passed);
@@ -348,7 +457,8 @@ function Editor({ artifactId, program, title, save }: { artifactId: number; prog
           scrollbars: true,
           sounds: false,
           zoom: { controls: true, wheel: false, startScale: 0.8, minScale: 0.5, maxScale: 1.4, pinch: true },
-          move: { scrollbars: true, drag: true, wheel: true },
+          // No wheel: a child scrolling the page with a trackpad over the editor would scroll the blocks out of view instead.
+          move: { scrollbars: true, drag: true, wheel: false },
           grid: { spacing: 24, length: 2, colour: "#e2e8f0", snap: false },
         });
         ws.registerToolboxCategoryCallback("VARIABLE", (w) => m.defs.variablesFlyout(m.B, w as import("blockly").WorkspaceSvg));
@@ -413,6 +523,8 @@ function Editor({ artifactId, program, title, save }: { artifactId: number; prog
           saveTimer.current = window.setTimeout(() => {
             persist();
             checkLevels();
+            const p = currentSnap();
+            if (p) setListens(listensFor(p.scripts));
           }, 300);
         });
         onResize = () => m.B.svgResize(ws!);
@@ -547,7 +659,7 @@ function Editor({ artifactId, program, title, save }: { artifactId: number; prog
 
       {/* Stage first; the lesson beside it when the card is wide. */}
       <div className="aik-lab-grid">
-        <StageBox stageRef={stageRef} sprite={sprite} backdrop={backdrop} running={running} onGo={go} onStop={() => stageRef.current?.stopAll()} onReset={() => stageRef.current?.reset(sprite, backdrop)} slow={slow} onSlow={setSlow} />
+        <StageBox stageRef={stageRef} sprite={sprite} backdrop={backdrop} running={running} onGo={go} onStop={() => stageRef.current?.stopAll()} onReset={() => stageRef.current?.reset(sprite, backdrop)} slow={slow} onSlow={setSlow} listens={listens} />
         <div className="space-y-2">
           {levels.length > 0 && (
             <div className={cx("relative rounded-3xl p-4 ring-2", lessonDone ? "bg-emerald-50 ring-emerald-200" : "bg-amber-50 ring-amber-200")} data-testid="blocks-lesson">
@@ -668,6 +780,16 @@ function Editor({ artifactId, program, title, save }: { artifactId: number; prog
           ⬇️ Save my blocks
         </BigButton>
       </div>
+      <ScratchButton
+        artifactId={artifactId}
+        title={program.title || title}
+        beforeDownload={async () => {
+          // The Scratch file is built from the server's copy: send the blocks on screen first.
+          if (serverTimer.current) window.clearTimeout(serverTimer.current);
+          const p = currentSnap();
+          if (save && p) await save({ program: p });
+        }}
+      />
     </div>
   );
 }

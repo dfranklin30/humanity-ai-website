@@ -83,7 +83,8 @@ export type SnapValue =
   | { v: "reader"; what: (typeof SNAP_READERS)[number] }
   | { v: "random"; lo: SnapValue; hi: SnapValue }
   | { v: "var"; name: string }
-  | { v: "math"; op: (typeof SNAP_MATH_OPS)[number]; a: SnapValue; b: SnapValue };
+  | { v: "math"; op: (typeof SNAP_MATH_OPS)[number]; a: SnapValue; b: SnapValue }
+  | { v: "join"; a: SnapValue; b: SnapValue };
 
 export type SnapCond =
   | { c: "touching_edge" }
@@ -158,7 +159,8 @@ function cleanValue(v: unknown, depth = 0): SnapValue {
   if (typeof v === "number") return num(v, 0);
   if (typeof v === "string") {
     const n = Number(v);
-    return v.trim() !== "" && Number.isFinite(n) ? num(n, 0) : text(v);
+    // A piece of a join keeps its edge space ("Score: " + score), so no trim here.
+    return v.trim() !== "" && Number.isFinite(n) ? num(n, 0) : String(v).replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").slice(0, MAX_TEXT);
   }
   if (!v || typeof v !== "object" || depth > MAX_DEPTH) return 0;
   const o = v as Record<string, unknown>;
@@ -171,9 +173,22 @@ function cleanValue(v: unknown, depth = 0): SnapValue {
       return { v: "var", name: varName(o.name) };
     case "math":
       return { v: "math", op: oneOf(o.op, SNAP_MATH_OPS, "+"), a: cleanValue(o.a, depth + 1), b: cleanValue(o.b, depth + 1) };
+    case "join":
+      return { v: "join", a: cleanValue(o.a, depth + 1), b: cleanValue(o.b, depth + 1) };
     default:
       return 0;
   }
+}
+
+/** Words to say: a string, or a value (a variable, a join, a number the sprite knows) that is read out when the block runs. */
+function cleanText(v: unknown, depth: number): SnapValue {
+  if (typeof v === "object" && v !== null) {
+    const cleaned = cleanValue(v, depth);
+    // A value that cleaned down to a bare 0 was not a real expression: say something instead of "0" or "[object Object]".
+    return typeof cleaned === "object" ? cleaned : "Hello!";
+  }
+  if (typeof v === "number") return num(v, 0);
+  return text(v) || "Hello!";
 }
 
 function cleanCond(v: unknown, depth = 0): SnapCond {
@@ -224,7 +239,8 @@ function cleanBlock(raw: unknown, depth: number, budget: { left: number }): Snap
         break;
       }
       case "text":
-        out[f] = text(o[f]) || "Hello!";
+        // Say/think text may be a whole value (a variable, a join), as in Scratch's "say (join ...)".
+        out[f] = cleanText(o[f], depth + 1);
         break;
       case "emoji":
         out[f] = SNAP_SPRITES.includes(String(o[f] ?? "") as (typeof SNAP_SPRITES)[number]) ? String(o[f]) : text(o[f], 4) || "🐱";
@@ -339,6 +355,7 @@ export function snapProgramText(p: SnapProgram): string {
   const walk = (stack: SnapBlock[]) => {
     for (const b of stack) {
       if (typeof b.text === "string") out.push(b.text);
+      else if (b.text && typeof b.text === "object") out.push(...valueStrings(b.text as SnapValue));
       if (Array.isArray(b.do)) walk(b.do as SnapBlock[]);
       if (Array.isArray(b.else)) walk(b.else as SnapBlock[]);
     }
@@ -347,8 +364,17 @@ export function snapProgramText(p: SnapProgram): string {
   return out.filter(Boolean).join("\n");
 }
 
+/** Every literal string inside a value (join pieces), for safety screening. */
+function valueStrings(v: SnapValue): string[] {
+  if (typeof v === "string") return [v];
+  if (typeof v !== "object" || v === null) return [];
+  if (v.v === "join" || v.v === "math" || v.v === "random") return [...valueStrings((v as { a?: SnapValue }).a ?? (v as { lo: SnapValue }).lo), ...valueStrings((v as { b?: SnapValue }).b ?? (v as { hi: SnapValue }).hi)];
+  return [];
+}
+
 function valueText(v: SnapValue): string {
   if (typeof v === "number" || typeof v === "string") return String(v);
+  if (!v || typeof v !== "object") return "0";
   switch (v.v) {
     case "reader":
       return v.what.replace("_", " ");
@@ -358,6 +384,10 @@ function valueText(v: SnapValue): string {
       return v.name;
     case "math":
       return `(${valueText(v.a)} ${v.op} ${valueText(v.b)})`;
+    case "join":
+      return `join ${valueText(v.a)} ${valueText(v.b)}`;
+    default:
+      return "0";
   }
 }
 
@@ -427,9 +457,9 @@ export function snapProgramLines(p: SnapProgram): string[] {
           case "set_y":
             return `set y to ${v(b.n)}`;
           case "say":
-            return Number(b.secs) > 0 ? `say ${b.text} for ${v(b.secs)} seconds` : `say ${b.text}`;
+            return Number(b.secs) > 0 ? `say ${v(b.text)} for ${v(b.secs)} seconds` : `say ${v(b.text)}`;
           case "think":
-            return Number(b.secs) > 0 ? `think ${b.text} for ${v(b.secs)} seconds` : `think ${b.text}`;
+            return Number(b.secs) > 0 ? `think ${v(b.text)} for ${v(b.secs)} seconds` : `think ${v(b.text)}`;
           case "costume":
             return `switch costume to ${b.emoji}`;
           case "size_change":
@@ -509,6 +539,7 @@ CONTROL wait: secs · repeat: n, do · forever: do · if: cond, do · if_else: c
 VARIABLES set_var: name, value · change_var: name, by
 The stage is 480 wide and 360 tall; x runs -240..240 and y runs -180..180; (0, 0) is the middle. The sprite starts at (0, 0) facing right (direction 90).
 A number field may instead be a value object: {"v": "reader", "what": ${SNAP_READERS.map((r) => `"${r}"`).join(" | ")}} · {"v": "random", "lo": 1, "hi": 10} · {"v": "var", "name": "score"} · {"v": "math", "op": "+"|"-"|"*"|"/"|"mod", "a": value, "b": value}.
+The "text" of say/think is a plain string, or a value object to read out: to show a score, write {"v": "join", "a": "Score: ", "b": {"v": "var", "name": "score"}} (never put a value object anywhere else in text).
 LEVELS: exactly three, in order, each ONE small change the child makes in the editor that the editor can check by itself. "goal" is what to do in kid words (under 15 words), "hint" says where to find it (palette colour + block words). Checks:
  {"kind": "value", "block": NAME, "field": "n"|"x"|"y"|"secs"|"dir"|"note"|"beats"|"value"|"by", "op": ">="|"<="|"=", "n": number}  → a block of that type has that number (level 1 is always this: change a number already in the program, e.g. move 10 → at least 20)
  {"kind": "has", "block": NAME, "min": 1}  → the program contains that block (level 2: add one block that is not in the program yet, e.g. a sound or a say)
