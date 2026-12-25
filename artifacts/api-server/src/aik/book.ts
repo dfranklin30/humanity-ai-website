@@ -180,8 +180,19 @@ export async function buildBook(opts: {
       coverPng = m?.mime.startsWith("image/") ? m.bytes.toString("base64") : null;
     } else {
       steps.begin("cover", "Drawing the cover");
-      const made = await drawScreened(coverPrompt(draft), opts.heroReferencePng ?? undefined, flags);
+      let made = await drawScreened(coverPrompt(draft), opts.heroReferencePng ?? undefined, flags);
       if (made.blocked) return { ok: false, blocked: true, message: made.message, flags, steps: steps.all() };
+      // Image models like to paint the title into a cover despite the rule; the
+      // Studio puts the title beside the picture, so painted words look wrong
+      // and are often misspelled. One quick look, one redraw.
+      if (made.png && (await hasPaintedWords(made.png))) {
+        const again = await drawScreened(`${coverPrompt(draft)} ABSOLUTELY NO TEXT: the image must contain no title, no letters, no words anywhere, not even on signs or clothes.`, opts.heroReferencePng ?? undefined, flags);
+        if (again.blocked) return { ok: false, blocked: true, message: again.message, flags, steps: steps.all() };
+        if (again.png) {
+          made = again;
+          flags.push(autofixFlag("picture_redrawn", "the cover had words painted in; redrawn without"));
+        }
+      }
       if (made.png) {
         coverPng = made.png;
         book.cover.image = await putMedia(requestId, "cover.png", Buffer.from(made.png, "base64"), "image/png");
@@ -272,6 +283,25 @@ export async function buildBook(opts: {
 }
 
 type Drawn = { png: string | null; blocked: boolean; message: string };
+
+/** Does the picture contain readable words or letters? A quick vision call; on any doubt or failure, "no", so a cover is never held up by the check. */
+export async function hasPaintedWords(png: string): Promise<boolean> {
+  try {
+    const verdict = await completeText({
+      system: "You look at one picture and answer with a single word. YES if the picture contains readable words, a title, or letters (on a banner, a sign, a book, anywhere). NO if there are no letters or words. When unsure, NO.",
+      user: "Does this picture contain words or letters?",
+      photoDataUri: `data:image/png;base64,${png}`,
+      maxTokens: 3,
+      temperature: 0,
+      tier: "fast",
+      mockKind: "chat",
+    });
+    return /^\s*yes\b/i.test(verdict);
+  } catch (err) {
+    logger.warn({ err: String((err as Error)?.message ?? err).slice(0, 120) }, "[aik] cover text check failed; keeping the cover");
+    return false;
+  }
+}
 
 /**
  * One picture, generated and screened.

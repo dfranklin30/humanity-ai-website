@@ -409,7 +409,34 @@ Do not suggest anything needing network, sound${soundEnabled ? " beyond AudioCon
         });
         let next = extractDocument(polished);
         if (next && art && !/window\.AIK_ART\s*=/.test(next)) next = injectArt(next, art);
-        const nextReport = next ? withArt(verifyGameHtml(next), next) : null;
+        let nextReport = next ? withArt(verifyGameHtml(next), next) : null;
+        // A polished version that broke gets ONE repair round of its own before
+        // it is given up on: most polish failures are a single slip (a renamed
+        // variable, a dropped art hook), and the improvements are worth keeping.
+        if (next && nextReport && !nextReport.ok) {
+          try {
+            const mended = extractDocument(
+              await completeText({
+                system: build,
+                user: `This game was run automatically and these problems were found:\n\n${issuesForModel(nextReport)}\n\nFix every one of them. Change nothing else. Reply with the complete corrected HTML document and nothing else.\n\nCURRENT GAME:\n${stripArt(next)}`,
+                maxTokens,
+                temperature: 0.3,
+                tier: "default",
+                mockKind: "game",
+              }),
+            );
+            if (mended) {
+              const withArtTag = art && !/window\.AIK_ART\s*=/.test(mended) ? injectArt(mended, art) : mended;
+              const mendedReport = withArt(verifyGameHtml(withArtTag), withArtTag);
+              if (mendedReport.ok) {
+                next = withArtTag;
+                nextReport = mendedReport;
+              }
+            }
+          } catch (err) {
+            logger.warn({ err }, "[forge] polish repair failed");
+          }
+        }
         // Polish is optional: never ship a polished version that broke (or lost its pictures).
         if (next && nextReport?.ok) {
           html = next;
