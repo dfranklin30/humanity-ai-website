@@ -296,6 +296,74 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
   // Robotics Lab: the mission step the helper chat is about, after "I'm stuck".
   const [coach, setCoach] = useState<RobotCoach | null>(null);
 
+  /*
+   * "← Back" on every screen. Every place a child can be (a tab, a room, a
+   * piece inside a room, a Hub shelf) gets a browser history entry, so the
+   * header's Back button and the browser's or tablet's own Back do the same
+   * thing: return to where the child just was, never to the sign-in screen.
+   */
+  type Place = { tab: Tab; modeId: ModeId | null; hubShelf: HubShelf; projectId: number | null };
+  const place: Place = { tab, modeId, hubShelf, projectId: project?.id ?? null };
+  const placeKey = JSON.stringify(place);
+  const popping = useRef(false);
+  const started = useRef(false);
+  const [depth, setDepth] = useState(0);
+  useEffect(() => {
+    if (popping.current) {
+      popping.current = false;
+      return;
+    }
+    try {
+      if (!started.current) {
+        started.current = true;
+        window.history.replaceState({ ...(window.history.state ?? {}), aikPlace: place, aikDepth: 0 }, "");
+        return;
+      }
+      const d = (Number(window.history.state?.aikDepth) || 0) + 1;
+      window.history.pushState({ aikPlace: place, aikDepth: d }, "");
+      setDepth(d);
+    } catch {
+      /* history unavailable: the tabs still work */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeKey]);
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const p = e.state?.aikPlace as Place | undefined;
+      if (!p) return;
+      popping.current = true;
+      setDepth(Number(e.state?.aikDepth) || 0);
+      setTab(p.tab);
+      setHubShelf(p.hubShelf);
+      if (p.modeId !== modeId || p.projectId !== (project?.id ?? null)) {
+        if (!p.modeId) openModule(null);
+        else if (p.modeId !== modeId) openModule(p.modeId);
+        else if (!p.projectId) {
+          setProject(null);
+          setActive(null);
+        }
+      }
+      setGuideOpen(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeId, project?.id]);
+  const goBack = () => {
+    try {
+      if (depth > 0) {
+        window.history.back();
+        return;
+      }
+    } catch {
+      /* fall through */
+    }
+    // Nothing to go back to: the hall of rooms is home.
+    openModule(null);
+    setTab("make");
+  };
+
   const refresh = useCallback(async () => {
     try {
       const m = await childMe();
@@ -477,6 +545,16 @@ function Workspace({ config, onSignedOut }: { config: StudioConfig; onSignedOut:
           </span>
         </div>
         <nav className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={goBack}
+            disabled={depth === 0 && tab === "make" && !modeId}
+            className="flex items-center gap-1.5 rounded-full bg-amber-100 py-1.5 px-4 text-base font-extrabold text-amber-900 ring-1 ring-amber-300 transition hover:bg-amber-200 disabled:opacity-40"
+            aria-label="Go back to where you were"
+            data-testid="tab-back"
+          >
+            <span aria-hidden>←</span> Back
+          </button>
           {/* Remix first: the class starts from something that already exists and makes it their own. The rooms are one tap away.
               The Hub is the shared place: Arcade, Lounge and Gallery live under it. */}
           {(["remix", "make", "portfolio", "hub"] as Tab[]).map((t) => {
